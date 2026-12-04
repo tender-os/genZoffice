@@ -1,0 +1,60 @@
+name: cli bundle
+
+# Publishes the genoffice command line as an npm tarball for servers: VOUND's
+# docx-build worker installs it by URL and runs `create`, `docs apply` and
+# `docs read` headless. Same release scheme as web-host.yml.
+on:
+  push:
+    branches: [vound]
+    paths: ['apps/**', 'packages/**', 'package.json', 'package-lock.json', '.github/workflows/cli.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --ignore-scripts
+      - run: npm run build -w @genoffice/cli
+      # The packaged layout the CLI looks for (src/resources.ts, src/dom.ts):
+      # <root>/cli/genoffice.cjs with jsdom in <root>/cli/node_modules, and
+      # <root>/wasm/pdfium.wasm. package.json sits at the root for npm.
+      - name: Pack the CLI as an npm tarball with its commit in the name
+        run: |
+          SHORT=$(git rev-parse --short=8 HEAD)
+          ASSET="genoffice-cli-$SHORT.tar.gz"
+          mkdir -p package/cli package/wasm
+          cp -R packages/cli/dist/. package/cli/
+          cp "$(node -e "console.log(require.resolve('@embedpdf/pdfium/pdfium.wasm'))")" package/wasm/
+          cp LICENSE LICENSE-UNICODE.txt NOTICE package/
+          printf '{"name":"@vound/genoffice-cli","version":"0.0.0-%s","license":"Apache-2.0"}\n' "$SHORT" > package/package.json
+          echo "$SHORT" > package/COMMIT
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - package | gzip -n > "$ASSET"
+          echo "ASSET=$ASSET" >> "$GITHUB_ENV"
+          echo "SHORT=$SHORT" >> "$GITHUB_ENV"
+      - name: The packed CLI makes a Word document outside the checkout
+        run: |
+          WORK=$(mktemp -d)
+          tar -xzf "$ASSET" -C "$WORK"
+          printf '# Probe\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n' > "$WORK/probe.md"
+          cd "$WORK"
+          env -i PATH="$PATH" HOME="$WORK" GENOFFICE_ALLOWED_ROOTS="$WORK" node package/cli/genoffice.cjs create --type docx --from probe.md --out probe.docx --json | tee create.json
+          grep -q '"status":"ok"' create.json
+          env -i PATH="$PATH" HOME="$WORK" GENOFFICE_ALLOWED_ROOTS="$WORK" node package/cli/genoffice.cjs docs read probe.docx --json | grep -q '"type":"table"'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ASSET }}
+          path: ${{ env.ASSET }}
+      # Releases are immutable: the app pins the asset's integrity hash, so a rerun never replaces it.
+      - name: Publish as a release asset (tag cli-<commit>)
+        if: github.event_name == 'push'
+        env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
+        run: |
+          gh release view "cli-$SHORT" >/dev/null 2>&1 && { echo "release cli-$SHORT exists, leaving it as it is"; exit 0; }
+          gh release create "cli-$SHORT" "$ASSET" --target "$GITHUB_SHA" --title "cli $SHORT" --notes "GenOffice command line built from $GITHUB_SHA, packed as the npm package @vound/genoffice-cli for headless servers."
