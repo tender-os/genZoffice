@@ -7,6 +7,8 @@ on:
   push:
     branches: [vound]
     paths: ['apps/**', 'packages/**', 'package.json', 'package-lock.json', '.github/workflows/cli.yml']
+  pull_request:
+    paths: ['packages/cli/**', '.github/workflows/cli.yml']
   workflow_dispatch:
 
 permissions:
