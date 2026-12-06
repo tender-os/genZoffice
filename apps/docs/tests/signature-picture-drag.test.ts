@@ -157,6 +157,31 @@ describe('the signature picture in the editor', () => {
     editor.destroy()
   })
 
+  // the fill gives the picture its own run in front of a legacy text field or an inline content control
+  const formText =
+    '<w:r><w:fldChar w:fldCharType="begin"><w:ffData><w:name w:val="Name"/><w:enabled/><w:textInput/></w:ffData></w:fldChar></w:r>' +
+    '<w:r><w:instrText xml:space="preserve"> FORMTEXT </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>' +
+    '<w:r><w:t>Max Mustermann</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>'
+  const control =
+    '<w:sdt><w:sdtPr><w:id w:val="5"/></w:sdtPr><w:sdtContent><w:r><w:t>Max Mustermann</w:t></w:r></w:sdtContent></w:sdt>'
+  const beforeField = (field: string, options: SignatureDrawingOptions = {}) =>
+    `<w:p><w:r><w:t xml:space="preserve">Name: </w:t></w:r><w:r>${signatureDrawingXml(options)}</w:r>${field}</w:p>`
+  const inCell = (paragraph: string) =>
+    `<w:tbl><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>${paragraph}</w:tc></w:tr></w:tbl><w:p/>`
+  it.each([
+    ['a text field', formText, (xml: string) => xml],
+    ['a content control', control, (xml: string) => xml],
+    ['a text field in a cell', formText, inCell],
+    ['a content control in a cell', control, inCell],
+  ])('moves it in front of %s and keeps the field', async (_, field, place) => {
+    const { editor, save } = await openDoc(place(beforeField(field)))
+    press(pictureOf(editor).img, 200, 100)
+    dragTo(200, 130)
+    const moved = signatureDrawingXml({ offsetYEmu: -450000 + 30 * EMU_PER_PX })
+    expect(await save()).toContain(beforeField(field).replace(signatureDrawingXml(), moved))
+    editor.destroy()
+  })
+
   it('leaves any other floating picture without handles', async () => {
     const { editor } = await openDoc(bodyParagraph({ name: 'Picture 7' }))
     const { anchor, img } = pictureOf(editor)

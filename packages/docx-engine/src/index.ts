@@ -14,6 +14,7 @@ export {
   isVoundSignatureDrawing,
   repositionAnchoredPictureXml,
   VOUND_SIGNATURE_NAME,
+  withSignaturePlaces,
   type AnchoredPicturePlace,
 } from './repositionAnchoredPicture'
 export { sdtCheckboxGlyphs, sdtCheckboxIsChecked } from './checkbox-control'

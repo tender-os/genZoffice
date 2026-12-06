@@ -117,6 +117,7 @@ import {
   patchZoteroDocumentDataXml,
 } from './zotero-doc-props'
 import { applyPropertyChanges, type PropertyChanges } from './doc-properties'
+import { isVoundSignatureDrawing, withSignaturePlaces } from './repositionAnchoredPicture'
 
 /**
  * Relationship attributes are read quote-agnostically and with any spacing
@@ -1605,10 +1606,15 @@ export async function saveDocx(
           : null
       // Vound fork: the alignment the reviewer gave such a paragraph (the host's Format control)
       const align = fb.block.format?.align
-      const surgical =
+      const aligned =
         patched && align && align !== originalBlock?.format?.align
           ? withParagraphAlignment(patched, align)
           : patched
+      // Vound fork: and VOUND's signature picture where the reviewer moved it (the text patch keeps drawings)
+      const signatures = (fb.block.runs ?? [])
+        .map((run) => run.image?.xml ?? '')
+        .filter(isVoundSignatureDrawing)
+      const surgical = aligned && (withSignaturePlaces(aligned, signatures) ?? aligned)
       xml = surgical ?? generateParagraphXml(fb.block, genCtx)
       // Vound fork: a rebuild that would lose a form field or a control keeps the original paragraph
       if (originalPara && !keepsFormFields(originalPara, xml)) xml = originalPara

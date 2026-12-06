@@ -9,7 +9,7 @@
 // opening are not the reviewer's edits, and a document with no field markers has nothing to protect the
 // fields from, so it stays editable. VOUND's signature picture may be dragged and resized in either scope: an
 // edit that changes only its place and size touches no text (signature-picture.ts).
-import { Mark, type Node as PmNode } from '@tiptap/pm/model'
+import type { Node as PmNode } from '@tiptap/pm/model'
 import {
   Plugin,
   PluginKey,
@@ -17,12 +17,8 @@ import {
   type EditorState,
   type Transaction,
 } from '@tiptap/pm/state'
-import { AttrStep, ReplaceStep, type Step } from '@tiptap/pm/transform'
 import type { Decoration, EditorView } from '@tiptap/pm/view'
-import {
-  isVoundSignature,
-  SIGNATURE_PLACE_ATTRS,
-} from '../apps/docs/src/renderer/editor/signature-picture'
+import { onlyMovesSignature } from '../apps/docs/src/renderer/editor/signature-picture'
 import type { EditScope, EditorToHost, RefusalPlace } from './embed-protocol'
 import { blockControlKey } from './blockControl'
 import { opensWithBox } from './boxGap'
@@ -237,42 +233,6 @@ const breaksControl = (tr: Transaction) =>
     )
     return broken
   })
-
-const PLACE_ATTRS: readonly string[] = SIGNATURE_PLACE_ATTRS
-
-/** whether `after` is the signature picture `before` with only its place or size changed */
-const isSignatureMoved = (before: PmNode | null, after: PmNode | null | undefined) =>
-  !!before &&
-  !!after &&
-  isVoundSignature(before) &&
-  after.type === before.type &&
-  Mark.sameSet(after.marks, before.marks) &&
-  Object.keys({ ...before.attrs, ...after.attrs }).every(
-    (key) => PLACE_ATTRS.includes(key) || after.attrs[key] === before.attrs[key],
-  )
-
-/** whether the step only moves or resizes VOUND's signature picture: an attribute step on it, or the node swap
- *  setNodeMarkup makes of a leaf */
-function movesSignature(step: Step, doc: PmNode) {
-  if (step instanceof AttrStep) {
-    return PLACE_ATTRS.includes(step.attr) && isVoundSignature(doc.nodeAt(step.pos))
-  }
-  if (!(step instanceof ReplaceStep)) return false
-  const { content, openStart, openEnd } = step.slice
-  const before = doc.nodeAt(step.from)
-  return (
-    openStart === 0 &&
-    openEnd === 0 &&
-    content.childCount === 1 &&
-    before !== null &&
-    step.to === step.from + before.nodeSize &&
-    isSignatureMoved(before, content.firstChild)
-  )
-}
-
-/** whether every step of the edit only moves or resizes the signature picture */
-const onlyMovesSignature = (tr: Transaction) =>
-  tr.steps.every((step, index) => movesSignature(step, tr.docs[index]))
 
 /** why the reviewer's edit is refused: it removes a whole block, or leaves the fields while locked to them */
 function refusalOf(tr: Transaction, state: EditorState): RefusalPlace | null {

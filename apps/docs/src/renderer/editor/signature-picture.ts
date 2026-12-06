@@ -9,8 +9,9 @@
 // `.doc-inline-img-anchor > img`). A frame laid over it carries the selection outline and the four corner
 // handles; it is placed from the picture's measured box whenever the picture is selected or changes.
 import { isVoundSignatureDrawing } from '@genoffice/docx-engine'
-import type { Node as PmNode } from '@tiptap/pm/model'
+import { Mark, type Node as PmNode } from '@tiptap/pm/model'
 import { NodeSelection, Plugin, type Transaction } from '@tiptap/pm/state'
+import { AttrStep, ReplaceStep, type Step } from '@tiptap/pm/transform'
 import type { EditorView, NodeView } from '@tiptap/pm/view'
 
 const EMU_PER_PX = 9525
@@ -40,6 +41,42 @@ export function placeSignature(tr: Transaction, pos: number, place: SignaturePla
   return tr.setNodeMarkup(pos, undefined, { ...node.attrs, ...place })
 }
 
+const PLACE_ATTRS: readonly string[] = SIGNATURE_PLACE_ATTRS
+
+/** whether `after` is the signature picture `before` with only its place or size changed */
+const isSignatureMoved = (before: PmNode | null, after: PmNode | null | undefined) =>
+  !!before &&
+  !!after &&
+  isVoundSignature(before) &&
+  after.type === before.type &&
+  Mark.sameSet(after.marks, before.marks) &&
+  Object.keys({ ...before.attrs, ...after.attrs }).every(
+    (key) => PLACE_ATTRS.includes(key) || after.attrs[key] === before.attrs[key],
+  )
+
+/** whether the step only moves or resizes VOUND's signature picture: an attribute step on it, or the node swap
+ *  setNodeMarkup makes of a leaf */
+function movesSignature(step: Step, doc: PmNode) {
+  if (step instanceof AttrStep) {
+    return PLACE_ATTRS.includes(step.attr) && isVoundSignature(doc.nodeAt(step.pos))
+  }
+  if (!(step instanceof ReplaceStep)) return false
+  const { content, openStart, openEnd } = step.slice
+  const before = doc.nodeAt(step.from)
+  return (
+    openStart === 0 &&
+    openEnd === 0 &&
+    content.childCount === 1 &&
+    before !== null &&
+    step.to === step.from + before.nodeSize &&
+    isSignatureMoved(before, content.firstChild)
+  )
+}
+
+/** whether every step of the edit only moves or resizes the signature picture */
+export const onlyMovesSignature = (tr: Transaction) =>
+  tr.steps.every((step, index) => movesSignature(step, tr.docs[index]))
+
 const isCorner = (value: string | undefined): value is Corner =>
   CORNERS.some((corner) => corner === value)
 
@@ -51,7 +88,8 @@ const zoomOf = (element: Element) => {
 /** lays the frame over the picture's measured box: the picture's own position also follows the layout passes
  *  (paragraph spacing, line shift, cell clamp), which only its box reflects */
 function fitFrame(frame: HTMLElement, img: HTMLElement) {
-  const origin = frame.offsetParent ?? frame.parentElement
+  // the frame shares the picture's positioning box; while hidden it has no offsetParent of its own
+  const origin = img.offsetParent
   if (!origin) return
   const zoom = zoomOf(img)
   const box = img.getBoundingClientRect()

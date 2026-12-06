@@ -29,6 +29,7 @@ import {
   isVoundSignatureDrawing,
   repositionAnchoredPictureXml,
   VOUND_SIGNATURE_NAME,
+  withSignaturePlaces,
   type AnchoredPicturePlace,
   resizeInlinePictureXml,
   NEW_PICTURE_TOKEN_PREFIX,
@@ -3839,29 +3840,20 @@ function signaturePictureXml(xml: string, node: PmNode): string {
   return place ? repositionAnchoredPictureXml(xml, place) : xml
 }
 
-const docPrIdOf = (xml: string) => /<wp:docPr\b[^>]*\bid="(\d+)"/.exec(xml)?.[1]
-
-/** The table's XML with each signature picture the reviewer moved or resized at its new place, found by its
- *  wp:docPr id; the rest of the XML stays as it is, so the table's fields and controls stay too. Null when a
- *  moved picture is not found once in the XML. */
-export function patchSignaturePictures(tableXml: string, table: PmNode): string | null {
-  let out: string | null = tableXml
+/** The table's XML with each signature picture the reviewer moved or resized at its new place; the rest of the
+ *  XML stays as it is, so the table's fields and controls stay too. Null when a moved picture is not found
+ *  once in the XML. */
+function patchSignaturePictures(tableXml: string, table: PmNode): string | null {
+  const moved: string[] = []
   const visit = (node: PmNode) => {
     node.content?.forEach(visit)
     const xml = String(node.attrs?.xml ?? '')
-    if (out === null || node.type !== 'docInlineImage' || !isVoundSignatureDrawing(xml)) return
-    const place = signaturePlaceOf(node)
-    if (!place || repositionAnchoredPictureXml(xml, place) === xml) return
-    const drawings = (out.match(/<w:drawing[\s>][\s\S]*?<\/w:drawing>/g) ?? []).filter(
-      (drawing) => isVoundSignatureDrawing(drawing) && docPrIdOf(drawing) === docPrIdOf(xml),
-    )
-    out =
-      drawings.length === 1
-        ? out.replace(drawings[0], repositionAnchoredPictureXml(drawings[0], place))
-        : null
+    if (node.type !== 'docInlineImage' || !isVoundSignatureDrawing(xml)) return
+    const placed = signaturePictureXml(xml, node)
+    if (placed !== xml) moved.push(placed)
   }
   visit(table)
-  return out
+  return moved.length === 0 ? tableXml : withSignaturePlaces(tableXml, moved)
 }
 
 /** an installed symbol font draws the w:sym glyph itself (the exact Word shape), so the

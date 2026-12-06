@@ -8,7 +8,9 @@ import { fieldReportingPlugin } from '../fieldReporting'
 import { applyFieldValue, HOST_WRITE_META, placeCaret } from '../fieldWrite'
 import { markersPlugin, setMarkers } from '../markersPlugin'
 import { fieldNodeView } from './fieldNodeView'
-import { cell, doc, fieldPara, para, paragraphs, schema, table } from './markerSchema'
+import { cell, doc, fieldPara, para, paragraphs, pictureParagraph, schema, table } from './markerSchema'
+import { placeSignature } from '../../apps/docs/src/renderer/editor/signature-picture'
+import { signatureDrawingXml } from '../../packages/docx-engine/tests/helpers/signature-drawing'
 
 const marker = (id: string, paragraph: number): SlotMarker => ({ id, paragraph, scope: 'paragraph', tone: 'gap', label: id, actions: [] })
 
@@ -51,6 +53,21 @@ describe('fieldReportingPlugin', () => {
     post.mockClear()
     v.dispatch(v.state.tr.insertText('x', inside(v, 3, 1)).insertText('y', inside(v, 1, 1)).insertText('z', inside(v, 1, 2)))
     expect(sent(post, 'vound:blockEdited')).toEqual([expect.objectContaining({ ids: ['ort', 'datum', 'name'] })])
+  })
+
+  it("does not report moving the signature picture in a marked paragraph, which changes no text", () => {
+    const post = vi.fn<(msg: EditorToHost) => void>()
+    const state = EditorState.create({
+      schema,
+      doc: doc(para(0, 'Name'), pictureParagraph(1, 'Max Mustermann', signatureDrawingXml())),
+      plugins: [markersPlugin, fieldReportingPlugin(post)],
+    })
+    view = new EditorView(document.createElement('div'), { state })
+    setMarkers(view, [marker('name', 1)])
+    const place = { offsetXEmu: 95250, offsetYEmu: -190500, widthPx: 188.98, heightPx: 47.24 }
+    view.dispatch(placeSignature(view.state.tr, inside(view, 1, 'Max Mustermann'.length), place))
+    expect(view.state.doc.child(1).lastChild?.attrs.offsetXEmu).toBe(95250)
+    expect(sent(post, 'vound:blockEdited')).toEqual([])
   })
 
   it('does not report a host write', () => {

@@ -37,7 +37,41 @@ export function repositionAnchoredPictureXml(xml: string, next: AnchoredPictureP
   const shape = PICTURE_SHAPE.exec(out)?.[0]
   if (shape) {
     const resized = shape.replace(/<a:ext\b[^>]*\bcx="\d+"[^>]*>/, (tag) => withSize(tag, cx, cy))
-    out = out.replace(shape, resized)
+    out = out.replace(shape, () => resized)
+  }
+  return out
+}
+
+const DRAWING = /<w:drawing[\s>][\s\S]*?<\/w:drawing>/g
+const docPrIdOf = (xml: string) => /<wp:docPr\b[^>]*\bid="(\d+)"/.exec(xml)?.[1]
+const offsetOf = (xml: string, position: RegExp) => Number(position.exec(xml)?.[2] ?? NaN)
+
+/** where a floating drawing sits and how large it is, or null when it is not placed by offsets */
+function anchoredPicturePlaceOf(xml: string): AnchoredPicturePlace | null {
+  const extent = /<wp:extent\b[^>]*\bcx="(\d+)"[^>]*\bcy="(\d+)"/.exec(xml)
+  const place = {
+    offsetXEmu: offsetOf(xml, POSITION_H),
+    offsetYEmu: offsetOf(xml, POSITION_V),
+    widthEmu: Number(extent?.[1] ?? NaN),
+    heightEmu: Number(extent?.[2] ?? NaN),
+  }
+  return Object.values(place).every(Number.isFinite) ? place : null
+}
+
+/** The XML with each signature picture at the place and size `drawings` give it: the drawing with the same
+ *  wp:docPr id keeps its bytes but for the offsets and extents, so an unmoved picture stays byte-identical.
+ *  Null when one of them is not found exactly once. */
+export function withSignaturePlaces(xml: string, drawings: readonly string[]): string | null {
+  let out = xml
+  for (const drawing of drawings) {
+    const place = anchoredPicturePlaceOf(drawing)
+    const id = docPrIdOf(drawing)
+    const targets = (out.match(DRAWING) ?? []).filter(
+      (target) => isVoundSignatureDrawing(target) && docPrIdOf(target) === id,
+    )
+    if (!place || id === undefined || targets.length !== 1) return null
+    const placed = repositionAnchoredPictureXml(targets[0], place)
+    out = out.replace(targets[0], () => placed)
   }
   return out
 }
