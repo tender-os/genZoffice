@@ -1,7 +1,8 @@
 // A minimal stand-in for the Docs schema: the node names the markers code looks for, docxPara, the
 // run-formatting mark (docTextStyle) and line break (docBreak) the review-mode paste tests read, and the
 // field passthrough block (docProtected with fieldDisplay) the field writes edit, and placeholder text
-// (ctrlPlaceholder) the review mode selects whole.
+// (ctrlPlaceholder) the review mode selects whole, and a run picture (docInlineImage) the reviewer may move
+// when it is VOUND's signature.
 import { Schema, type Node as PmNode } from '@tiptap/pm/model'
 
 export const schema = new Schema({
@@ -25,6 +26,19 @@ export const schema = new Schema({
     docTableRow: { content: 'docTableCell+', toDOM: () => ['tr', 0] },
     docTableCell: { content: 'docParagraph+', toDOM: () => ['td', 0] },
     docBreak: { inline: true, group: 'inline', toDOM: () => ['br'], parseDOM: [{ tag: 'br' }] },
+    docInlineImage: {
+      inline: true,
+      group: 'inline',
+      atom: true,
+      attrs: {
+        xml: { default: '' },
+        widthPx: { default: null },
+        heightPx: { default: null },
+        offsetXEmu: { default: null },
+        offsetYEmu: { default: null },
+      },
+      toDOM: () => ['img'],
+    },
     text: { group: 'inline' },
   },
   marks: {
@@ -58,3 +72,15 @@ export const doc = (...blocks: PmNode[]) => schema.nodes.doc.create(null, blocks
 /** paragraphs with source indices from..to-1, each with some text */
 export const paragraphs = (from: number, to: number) =>
   Array.from({ length: to - from }, (_, i) => para(from + i, `paragraph ${from + i}`))
+/** a paragraph holding `text`, then a floating run picture with the given drawing */
+export const pictureParagraph = (docxPara: number, text: string, xml: string) =>
+  schema.nodes.docParagraph.create({ docxPara }, [
+    schema.text(text),
+    schema.nodes.docInlineImage.create({
+      xml,
+      widthPx: 188.98,
+      heightPx: 47.24,
+      offsetXEmu: 0,
+      offsetYEmu: -450000,
+    }),
+  ])

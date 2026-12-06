@@ -10,6 +10,12 @@ export {
   sfntLineMetrics,
 } from './font-table'
 export { decodeEntities } from './parse-xml-text'
+export {
+  isVoundSignatureDrawing,
+  repositionAnchoredPictureXml,
+  VOUND_SIGNATURE_NAME,
+  type AnchoredPicturePlace,
+} from './repositionAnchoredPicture'
 export { sdtCheckboxGlyphs, sdtCheckboxIsChecked } from './checkbox-control'
 export {
   buildContentControlXml,

@@ -26,6 +26,10 @@ import {
   patchTextboxParas,
   generateTableModelXml,
   inlinePictureDrawingXml,
+  isVoundSignatureDrawing,
+  repositionAnchoredPictureXml,
+  VOUND_SIGNATURE_NAME,
+  type AnchoredPicturePlace,
   resizeInlinePictureXml,
   NEW_PICTURE_TOKEN_PREFIX,
   symbolGlyph,
@@ -1466,7 +1470,9 @@ function inlineFormattingSignature(content: PmNode[] | undefined): string[] {
   for (const node of content ?? []) {
     // the schema re-sorts marks by rank on load, so the parse-side order must not count
     // a picture adds no text, so one placed next to another must count on its
-    // own, and a resized one must regenerate the cell (its drawing carries the size)
+    // own, and a resized one must regenerate the cell (its drawing carries the
+    // size). VOUND's signature picture is moved and resized in place instead
+    // (patchSignaturePictures), which keeps the table's fields.
     const atom = node.type === 'docInlineImage'
     const style =
       node.type === 'text'
@@ -1476,7 +1482,11 @@ function inlineFormattingSignature(content: PmNode[] | undefined): string[] {
               .map((mark) => [mark.type, mark.attrs ?? null]),
           )
         : atom
-          ? JSON.stringify([node.type, node.attrs?.widthPx ?? null, node.attrs?.heightPx ?? null])
+          ? JSON.stringify(
+              isVoundSignatureDrawing(String(node.attrs?.xml ?? ''))
+                ? [node.type, VOUND_SIGNATURE_NAME]
+                : [node.type, node.attrs?.widthPx ?? null, node.attrs?.heightPx ?? null],
+            )
           : node.type
     if (atom || styles[styles.length - 1] !== style) styles.push(style)
   }
@@ -2451,10 +2461,22 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
           })
           continue
         }
-        if (structurallyUnchanged && formattingUnchanged && tableTexts && original.originalXml) {
+        // the original table, with the cell edits and a moved signature picture patched in; null when it
+        // must be regenerated
+        const kept = structurallyUnchanged && formattingUnchanged
+        const keptXml =
+          kept && original.originalXml
+            ? patchSignaturePictures(
+                tableTexts
+                  ? patchTableCellTexts(original.originalXml, tableTexts)
+                  : original.originalXml,
+                node,
+              )
+            : null
+        if (keptXml !== null && keptXml !== original.originalXml) {
           changedCount++
-          pushBlock({ kind: 'xml', xml: patchTableCellTexts(original.originalXml, tableTexts) })
-        } else if (structurallyUnchanged && formattingUnchanged) {
+          pushBlock({ kind: 'xml', xml: keptXml })
+        } else if (kept && (keptXml !== null || !original.originalXml)) {
           pushBlock({ kind: 'original', docxIndex: idx! })
         } else {
           changedCount++
@@ -3757,6 +3779,7 @@ export function inlineToRuns(content: PmNode[]): Run[] {
       const h = Number(node.attrs?.heightPx)
       let xml = String(node.attrs?.xml ?? '') || (rule ? '' : newPictureXml(node))
       if (xml && !rule && w > 0 && h > 0) xml = resizeInlinePictureXml(xml, w, h)
+      if (isVoundSignatureDrawing(xml)) xml = signaturePictureXml(xml, node)
       if ((dataUrl || rule) && xml) {
         runs.push({
           ...atomBase(node),
@@ -3780,6 +3803,65 @@ export function inlineToRuns(content: PmNode[]): Run[] {
     runs.push(...symRuns(runFromMarks(node.text, node.marks ?? [])))
   }
   return mergeRuns(runs)
+}
+
+const EMU_PER_PX = 9525
+
+/** the extent in EMU for a size in px: the drawing's own when the px size is the one parsed from it, which
+ *  rounds to two decimals, so an untouched size saves byte-identical */
+function extentEmu(drawingEmu: number, px: number): number {
+  return Math.round((drawingEmu / EMU_PER_PX) * 100) / 100 === px ? drawingEmu : px * EMU_PER_PX
+}
+
+/** where VOUND's signature picture now sits and how large it is, from the node the reviewer may drag and
+ *  resize; null when the node carries no offsets or size */
+function signaturePlaceOf(node: PmNode): AnchoredPicturePlace | null {
+  const xml = String(node.attrs?.xml ?? '')
+  const extent = /<wp:extent\b[^>]*\bcx="(\d+)"[^>]*\bcy="(\d+)"/.exec(xml)
+  const offsetXEmu = node.attrs?.offsetXEmu
+  const offsetYEmu = node.attrs?.offsetYEmu
+  const widthPx = Number(node.attrs?.widthPx)
+  const heightPx = Number(node.attrs?.heightPx)
+  if (!extent || typeof offsetXEmu !== 'number' || typeof offsetYEmu !== 'number') return null
+  if (!(widthPx > 0) || !(heightPx > 0)) return null
+  return {
+    offsetXEmu,
+    offsetYEmu,
+    widthEmu: extentEmu(Number(extent[1]), widthPx),
+    heightEmu: extentEmu(Number(extent[2]), heightPx),
+  }
+}
+
+/** VOUND's signature picture's drawing at the node's offsets and size; byte-identical when the reviewer has
+ *  not moved or resized it */
+function signaturePictureXml(xml: string, node: PmNode): string {
+  const place = signaturePlaceOf(node)
+  return place ? repositionAnchoredPictureXml(xml, place) : xml
+}
+
+const docPrIdOf = (xml: string) => /<wp:docPr\b[^>]*\bid="(\d+)"/.exec(xml)?.[1]
+
+/** The table's XML with each signature picture the reviewer moved or resized at its new place, found by its
+ *  wp:docPr id; the rest of the XML stays as it is, so the table's fields and controls stay too. Null when a
+ *  moved picture is not found once in the XML. */
+export function patchSignaturePictures(tableXml: string, table: PmNode): string | null {
+  let out: string | null = tableXml
+  const visit = (node: PmNode) => {
+    node.content?.forEach(visit)
+    const xml = String(node.attrs?.xml ?? '')
+    if (out === null || node.type !== 'docInlineImage' || !isVoundSignatureDrawing(xml)) return
+    const place = signaturePlaceOf(node)
+    if (!place || repositionAnchoredPictureXml(xml, place) === xml) return
+    const drawings = (out.match(/<w:drawing[\s>][\s\S]*?<\/w:drawing>/g) ?? []).filter(
+      (drawing) => isVoundSignatureDrawing(drawing) && docPrIdOf(drawing) === docPrIdOf(xml),
+    )
+    out =
+      drawings.length === 1
+        ? out.replace(drawings[0], repositionAnchoredPictureXml(drawings[0], place))
+        : null
+  }
+  visit(table)
+  return out
 }
 
 /** an installed symbol font draws the w:sym glyph itself (the exact Word shape), so the
