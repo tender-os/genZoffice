@@ -6,8 +6,11 @@
 // (convert.ts).
 //
 // The picture keeps the floating rendering every run picture has (the stylesheet and the layout passes address
-// `.doc-inline-img-anchor > img`). A frame laid over it carries the selection outline and the four corner
-// handles; it is placed from the picture's measured box whenever the picture is selected or changes.
+// `.doc-inline-img-anchor > img`), with one difference: the fill anchors it to the character in front of the
+// name, and Word measures its offsets from there. Other floating run pictures are drawn from the paragraph's
+// start; this one is drawn from its own run, so the editor shows it where the saved file puts it. A frame laid
+// over it carries the selection outline and the four corner handles; it is placed from the picture's measured
+// box whenever the picture is selected or changes.
 import { isVoundSignatureDrawing } from '@genoffice/docx-engine'
 import { Mark, type Node as PmNode } from '@tiptap/pm/model'
 import { NodeSelection, Plugin, type Transaction } from '@tiptap/pm/state'
@@ -33,6 +36,12 @@ export type SignaturePlace = Record<(typeof SIGNATURE_PLACE_ATTRS)[number], numb
 /** whether the node is VOUND's floating signature picture */
 export const isVoundSignature = (node: PmNode | null | undefined) =>
   node?.type.name === 'docInlineImage' && isVoundSignatureDrawing(String(node.attrs.xml ?? ''))
+
+/** whether the node is the signature picture with its horizontal offset counted from its character, which the
+ *  editor then draws from the picture's own run instead of the paragraph's start */
+export const isDrawnFromItsRun = (node: PmNode) =>
+  isVoundSignature(node) &&
+  /<wp:positionH\b[^>]*\brelativeFrom="character"/.test(String(node.attrs.xml ?? ''))
 
 /** the signature picture at `pos` moved and sized to `place`, as one undoable step */
 export function placeSignature(tr: Transaction, pos: number, place: SignaturePlace) {

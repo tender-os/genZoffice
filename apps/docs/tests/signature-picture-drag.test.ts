@@ -191,4 +191,50 @@ describe('the signature picture in the editor', () => {
     expect(editor.state.doc.nodeAt(pictureOf(editor).pos)?.attrs.offsetXEmu).toBe(0)
     editor.destroy()
   })
+
+  describe('drawn from its own run', () => {
+    // the fill's shape: the label, a tab, the picture in its own run, then the name
+    const tabbed = (options: SignatureDrawingOptions = {}) =>
+      '<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="2835"/></w:tabs></w:pPr>' +
+      '<w:r><w:t>Unterschrift:</w:t></w:r><w:r><w:tab/></w:r>' +
+      `<w:r>${signatureDrawingXml(options)}</w:r><w:r><w:t>Max Mustermann</w:t></w:r></w:p>`
+    const runOrigin = (anchor: HTMLElement) =>
+      anchor.classList.contains('doc-inline-img-anchor--run')
+
+    it('takes its own run as the origin when anchored to a character', async () => {
+      const { editor } = await openDoc(tabbed())
+      expect(runOrigin(pictureOf(editor).anchor)).toBe(true)
+      editor.destroy()
+    })
+
+    it('leaves any other character-anchored picture drawn from the paragraph', async () => {
+      const { editor } = await openDoc(tabbed({ name: 'Picture 7' }))
+      expect(runOrigin(pictureOf(editor).anchor)).toBe(false)
+      editor.destroy()
+    })
+
+    it('leaves a signature picture placed from the column drawn from the paragraph', async () => {
+      const column = signatureDrawingXml().replace(
+        '<wp:positionH relativeFrom="character">',
+        '<wp:positionH relativeFrom="column">',
+      )
+      const { editor } = await openDoc(
+        `<w:p><w:r>${column}</w:r><w:r><w:t>Max Mustermann</w:t></w:r></w:p>`,
+      )
+      expect(runOrigin(pictureOf(editor).anchor)).toBe(false)
+      editor.destroy()
+    })
+
+    it('saves an untouched picture byte-identical, and a drag the same offsets as before', async () => {
+      const untouched = await openDoc(tabbed())
+      expect(await untouched.save()).toContain(tabbed())
+      untouched.editor.destroy()
+
+      const { editor, save } = await openDoc(tabbed())
+      press(pictureOf(editor).img, 200, 100)
+      dragTo(380, 100)
+      expect(offsetsIn(await save())).toMatchObject({ x: 180 * EMU_PER_PX, y: -450000 })
+      editor.destroy()
+    })
+  })
 })

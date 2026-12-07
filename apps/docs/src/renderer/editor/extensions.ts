@@ -267,7 +267,12 @@ import {
   quarterTurnInsetPx,
   quarterTurnMarginCss,
 } from './image-rotation'
-import { isVoundSignature, signaturePicturePlugin, signaturePictureView } from './signature-picture'
+import {
+  isDrawnFromItsRun,
+  isVoundSignature,
+  signaturePicturePlugin,
+  signaturePictureView,
+} from './signature-picture'
 export * from './marks'
 export * from './decoration-extensions'
 
@@ -1490,7 +1495,13 @@ export const DocInlineImage = Node.create({
       }
       return [
         'span',
-        { class: 'doc-inline-img-anchor', 'data-inline-image-anchor': '1' },
+        {
+          // VOUND's signature picture counts its offsets from its own run (signature-picture.ts)
+          class: isDrawnFromItsRun(node)
+            ? 'doc-inline-img-anchor doc-inline-img-anchor--run'
+            : 'doc-inline-img-anchor',
+          'data-inline-image-anchor': '1',
+        },
         ['img', attrs],
       ]
     }

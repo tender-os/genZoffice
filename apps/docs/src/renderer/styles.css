@@ -7853,6 +7853,12 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
   display: block;
 }
 
+/* VOUND's signature picture anchored to a character: its own run is the
+   positioning origin, as in Word, not the hosting paragraph */
+.doc-inline-img-anchor--run {
+  position: relative;
+}
+
 /* VOUND's signature picture (signature-picture.ts) floats like any run picture;
    the reviewer drags it to move it. A frame laid over it carries the selection
    outline and the four corner handles */
