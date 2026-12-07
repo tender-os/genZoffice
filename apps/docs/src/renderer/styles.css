@@ -7853,6 +7853,34 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
   display: block;
 }
 
+/* VOUND's signature picture (signature-picture.ts) floats like any run picture;
+   the reviewer drags it to move it. A frame laid over it carries the selection
+   outline and the four corner handles */
+.vound-signature > img {
+  cursor: move;
+}
+
+.vound-signature-frame {
+  display: none;
+  position: absolute;
+  box-sizing: border-box;
+  z-index: 6;
+  cursor: move;
+}
+
+.ProseMirror-focused .vound-signature.ProseMirror-selectednode > .vound-signature-frame {
+  display: block;
+  outline: 1px solid var(--word-blue);
+  outline-offset: -1px;
+}
+
+.ProseMirror-focused
+  .vound-signature.ProseMirror-selectednode
+  > .vound-signature-frame
+  > .img-resize-handle {
+  display: block;
+}
+
 /* the cell clip would cut the handles hanging 5px outside the picture */
 .page-hf-cell:has(> * > .doc-inline-pic.ProseMirror-selectednode) {
   overflow: visible;

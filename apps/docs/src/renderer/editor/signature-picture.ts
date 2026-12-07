@@ -1,0 +1,271 @@
+// VOUND's signature picture: the floating picture its Word fill writes next to the signer's typed name, named
+// VoundSignature. It is a run picture (docInlineImage) whose floating offsets other pictures only display; this
+// one the reviewer may drag to another spot and resize from a corner, keeping its aspect ratio. A move changes
+// only its offsets from the anchor, never the anchor: no text is inserted or deleted, and the picture stays
+// with the name if the name's line moves later. The save writes the new offsets and size into its drawing
+// (convert.ts).
+//
+// The picture keeps the floating rendering every run picture has (the stylesheet and the layout passes address
+// `.doc-inline-img-anchor > img`). A frame laid over it carries the selection outline and the four corner
+// handles; it is placed from the picture's measured box whenever the picture is selected or changes.
+import { isVoundSignatureDrawing } from '@genoffice/docx-engine'
+import { Mark, type Node as PmNode } from '@tiptap/pm/model'
+import { NodeSelection, Plugin, type Transaction } from '@tiptap/pm/state'
+import { AttrStep, ReplaceStep, type Step } from '@tiptap/pm/transform'
+import type { EditorView, NodeView } from '@tiptap/pm/view'
+
+const EMU_PER_PX = 9525
+/** the smallest side a resize leaves the picture, in px */
+const MIN_SIDE_PX = 12
+/** a press that moves less than this, in px, selects the picture and moves nothing */
+const DRAG_THRESHOLD_PX = 2
+
+const FRAME_CLASS = 'vound-signature-frame'
+const HANDLE_CLASS = 'vound-signature-handle'
+const CORNERS = ['nw', 'ne', 'se', 'sw'] as const
+type Corner = (typeof CORNERS)[number]
+
+/** the attributes a move or a resize of the signature picture changes */
+export const SIGNATURE_PLACE_ATTRS = ['offsetXEmu', 'offsetYEmu', 'widthPx', 'heightPx'] as const
+
+export type SignaturePlace = Record<(typeof SIGNATURE_PLACE_ATTRS)[number], number>
+
+/** whether the node is VOUND's floating signature picture */
+export const isVoundSignature = (node: PmNode | null | undefined) =>
+  node?.type.name === 'docInlineImage' && isVoundSignatureDrawing(String(node.attrs.xml ?? ''))
+
+/** the signature picture at `pos` moved and sized to `place`, as one undoable step */
+export function placeSignature(tr: Transaction, pos: number, place: SignaturePlace) {
+  const node = tr.doc.nodeAt(pos)
+  if (!node || !isVoundSignature(node)) return tr
+  return tr.setNodeMarkup(pos, undefined, { ...node.attrs, ...place })
+}
+
+const PLACE_ATTRS: readonly string[] = SIGNATURE_PLACE_ATTRS
+
+/** whether `after` is the signature picture `before` with only its place or size changed */
+const isSignatureMoved = (before: PmNode | null, after: PmNode | null | undefined) =>
+  !!before &&
+  !!after &&
+  isVoundSignature(before) &&
+  after.type === before.type &&
+  Mark.sameSet(after.marks, before.marks) &&
+  Object.keys({ ...before.attrs, ...after.attrs }).every(
+    (key) => PLACE_ATTRS.includes(key) || after.attrs[key] === before.attrs[key],
+  )
+
+/** whether the step only moves or resizes VOUND's signature picture: an attribute step on it, or the node swap
+ *  setNodeMarkup makes of a leaf */
+function movesSignature(step: Step, doc: PmNode) {
+  if (step instanceof AttrStep) {
+    return PLACE_ATTRS.includes(step.attr) && isVoundSignature(doc.nodeAt(step.pos))
+  }
+  if (!(step instanceof ReplaceStep)) return false
+  const { content, openStart, openEnd } = step.slice
+  const before = doc.nodeAt(step.from)
+  return (
+    openStart === 0 &&
+    openEnd === 0 &&
+    content.childCount === 1 &&
+    before !== null &&
+    step.to === step.from + before.nodeSize &&
+    isSignatureMoved(before, content.firstChild)
+  )
+}
+
+/** whether every step of the edit only moves or resizes the signature picture */
+export const onlyMovesSignature = (tr: Transaction) =>
+  tr.steps.every((step, index) => movesSignature(step, tr.docs[index]))
+
+const isCorner = (value: string | undefined): value is Corner =>
+  CORNERS.some((corner) => corner === value)
+
+const zoomOf = (element: Element) => {
+  const zoomEl = element.closest<HTMLElement>('.doc-zoom')
+  return zoomEl ? parseFloat(getComputedStyle(zoomEl).zoom || '1') || 1 : 1
+}
+
+/** lays the frame over the picture's measured box: the picture's own position also follows the layout passes
+ *  (paragraph spacing, line shift, cell clamp), which only its box reflects */
+function fitFrame(frame: HTMLElement, img: HTMLElement) {
+  // the frame shares the picture's positioning box; while hidden it has no offsetParent of its own
+  const origin = img.offsetParent
+  if (!origin) return
+  const zoom = zoomOf(img)
+  const box = img.getBoundingClientRect()
+  const originBox = origin.getBoundingClientRect()
+  frame.style.left = `${(box.left - originBox.left) / zoom}px`
+  frame.style.top = `${(box.top - originBox.top) / zoom}px`
+  frame.style.width = `${box.width / zoom}px`
+  frame.style.height = `${box.height / zoom}px`
+}
+
+/** the node view of the signature picture: its floating rendering, with the frame and corner handles */
+export function signaturePictureView(
+  node: PmNode,
+  render: (node: PmNode) => HTMLElement,
+): NodeView {
+  const dom = render(node)
+  dom.classList.add('vound-signature')
+  const img = dom.querySelector('img')
+  const frame = document.createElement('span')
+  frame.className = FRAME_CLASS
+  frame.contentEditable = 'false'
+  for (const corner of CORNERS) {
+    const handle = document.createElement('span')
+    handle.className = `img-resize-handle img-resize-handle-${corner} ${HANDLE_CLASS}`
+    handle.dataset.resizeHandle = corner
+    handle.setAttribute('aria-hidden', 'true')
+    frame.appendChild(handle)
+  }
+  dom.appendChild(frame)
+  const fit = () => {
+    if (img && dom.classList.contains('ProseMirror-selectednode')) fitFrame(frame, img)
+  }
+  return {
+    dom,
+    update: (next: PmNode) => {
+      if (!isVoundSignature(next)) return false
+      const fresh = render(next).querySelector('img')
+      if (!img || !fresh) return false
+      for (const name of ['class', 'style', 'src']) {
+        const value = fresh.getAttribute(name)
+        if (value === null) img.removeAttribute(name)
+        else if (img.getAttribute(name) !== value) img.setAttribute(name, value)
+      }
+      fit()
+      return true
+    },
+    selectNode: () => {
+      dom.classList.add('ProseMirror-selectednode')
+      fit()
+    },
+    deselectNode: () => dom.classList.remove('ProseMirror-selectednode'),
+    ignoreMutation: () => true,
+  }
+}
+
+/** the position of the signature picture whose node view holds `element`, or -1 */
+function signaturePosAt(view: EditorView, element: Element) {
+  const anchor = element.closest('.doc-inline-img-anchor')
+  let found = -1
+  view.state.doc.descendants((node, pos) => {
+    if (found !== -1) return false
+    if (
+      node.type.name === 'docInlineImage' &&
+      view.nodeDOM(pos) === anchor &&
+      isVoundSignature(node)
+    ) {
+      found = pos
+    }
+    return found === -1
+  })
+  return found
+}
+
+const round2 = (value: number) => Math.round(value * 100) / 100
+
+/** the picture's place after the pointer moved by (dx, dy) px from the press: a move shifts the offsets; a
+ *  corner scales the picture along the diagonal, keeping its aspect, while the opposite corner stays put */
+function placeAfter(
+  start: SignaturePlace,
+  corner: Corner | null,
+  { dx, dy }: { dx: number; dy: number },
+): SignaturePlace {
+  if (!corner) {
+    return {
+      ...start,
+      offsetXEmu: Math.round(start.offsetXEmu + dx * EMU_PER_PX),
+      offsetYEmu: Math.round(start.offsetYEmu + dy * EMU_PER_PX),
+    }
+  }
+  const west = corner.endsWith('w')
+  const north = corner.startsWith('n')
+  const { widthPx, heightPx } = start
+  const along =
+    (dx * (west ? -1 : 1) * widthPx + dy * (north ? -1 : 1) * heightPx) /
+    (widthPx ** 2 + heightPx ** 2)
+  const scale = Math.max(MIN_SIDE_PX / widthPx, MIN_SIDE_PX / heightPx, 1 + along)
+  const width = round2(widthPx * scale)
+  const height = round2(heightPx * scale)
+  return {
+    widthPx: width,
+    heightPx: height,
+    offsetXEmu: Math.round(start.offsetXEmu + (west ? widthPx - width : 0) * EMU_PER_PX),
+    offsetYEmu: Math.round(start.offsetYEmu + (north ? heightPx - height : 0) * EMU_PER_PX),
+  }
+}
+
+/** shows a place while the pointer is down, without touching the document */
+function preview(elements: HTMLElement[], start: SignaturePlace, place: SignaturePlace) {
+  for (const element of elements) {
+    element.style.marginLeft = `${(place.offsetXEmu - start.offsetXEmu) / EMU_PER_PX}px`
+    element.style.marginTop = `${(place.offsetYEmu - start.offsetYEmu) / EMU_PER_PX}px`
+    element.style.width = `${place.widthPx}px`
+    element.style.height = `${place.heightPx}px`
+  }
+}
+
+/** drag the signature picture to move it, or a corner handle to resize it; the release dispatches one step */
+export function signaturePicturePlugin(): Plugin {
+  return new Plugin({
+    props: {
+      handleDOMEvents: {
+        mousedown: (view, event) => {
+          const target = event.target
+          if (event.button !== 0 || !(target instanceof Element)) return false
+          const anchor = target.closest('.doc-inline-img-anchor')
+          const img = anchor?.querySelector('img')
+          const frame = anchor?.querySelector<HTMLElement>(`.${FRAME_CLASS}`)
+          if (!anchor || !img || !frame || (target !== img && !frame.contains(target))) return false
+          const pos = signaturePosAt(view, anchor)
+          const node = view.state.doc.nodeAt(pos)
+          if (!node) return false
+          event.preventDefault()
+          event.stopPropagation()
+          view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos)))
+          view.focus()
+
+          const handle = target.closest<HTMLElement>(`.${HANDLE_CLASS}`)?.dataset.resizeHandle
+          const corner = isCorner(handle) ? handle : null
+          const start: SignaturePlace = {
+            offsetXEmu: Number(node.attrs.offsetXEmu ?? 0),
+            offsetYEmu: Number(node.attrs.offsetYEmu ?? 0),
+            widthPx: Number(node.attrs.widthPx) || img.offsetWidth,
+            heightPx: Number(node.attrs.heightPx) || img.offsetHeight,
+          }
+          if (!(start.widthPx > 0) || !(start.heightPx > 0)) return true
+          const zoom = zoomOf(anchor)
+          const startX = event.clientX
+          const startY = event.clientY
+          const priorStyles = [img, frame].map((element) => element.getAttribute('style'))
+          const placeAt = (e: MouseEvent) =>
+            placeAfter(start, corner, {
+              dx: (e.clientX - startX) / zoom,
+              dy: (e.clientY - startY) / zoom,
+            })
+          const onMove = (e: MouseEvent) => preview([img, frame], start, placeAt(e))
+          const onUp = (e: MouseEvent) => {
+            window.removeEventListener('mousemove', onMove)
+            window.removeEventListener('mouseup', onUp)
+            ;[img, frame].forEach((element, i) => {
+              const prior = priorStyles[i]
+              if (prior === null) element.removeAttribute('style')
+              else element.setAttribute('style', prior)
+            })
+            const moved =
+              Math.abs(e.clientX - startX) / zoom >= DRAG_THRESHOLD_PX ||
+              Math.abs(e.clientY - startY) / zoom >= DRAG_THRESHOLD_PX
+            if (!moved) return
+            const tr = placeSignature(view.state.tr, pos, placeAt(e))
+            // the picture stays selected (frame and handles) after the move
+            view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, pos)))
+          }
+          window.addEventListener('mousemove', onMove)
+          window.addEventListener('mouseup', onUp)
+          return true
+        },
+      },
+    },
+  })
+}

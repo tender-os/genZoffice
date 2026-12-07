@@ -267,6 +267,7 @@ import {
   quarterTurnInsetPx,
   quarterTurnMarginCss,
 } from './image-rotation'
+import { isVoundSignature, signaturePicturePlugin, signaturePictureView } from './signature-picture'
 export * from './marks'
 export * from './decoration-extensions'
 
@@ -1606,6 +1607,8 @@ export const DocInlineImage = Node.create({
     return ({ node }) => {
       const render = (n: PmNode) =>
         DOMSerializer.renderSpec(document, n.type.spec.toDOM!(n)).dom as HTMLElement
+      // VOUND's signature picture floats too, but the reviewer may drag and resize it
+      if (isVoundSignature(node)) return signaturePictureView(node, render)
       // rules and floating pictures keep their plain rendering (no handles)
       if (node.attrs.rule || node.attrs.wrap) return { dom: render(node), update: () => false }
       const img = render(node) as HTMLImageElement
@@ -1631,7 +1634,7 @@ export const DocInlineImage = Node.create({
     }
   },
   addProseMirrorPlugins() {
-    return [inlinePictureResizePlugin()]
+    return [inlinePictureResizePlugin(), signaturePicturePlugin()]
   },
 })
 

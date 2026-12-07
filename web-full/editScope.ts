@@ -7,7 +7,8 @@
 // a line break, any other none, not even a line break. Nor is text moved into or out of a control: the save
 // would drop or double it, so the keystroke does nothing. Host writes, the app's own refreshes and a document
 // opening are not the reviewer's edits, and a document with no field markers has nothing to protect the
-// fields from, so it stays editable.
+// fields from, so it stays editable. VOUND's signature picture may be dragged and resized in either scope: an
+// edit that changes only its place and size touches no text (signature-picture.ts).
 import type { Node as PmNode } from '@tiptap/pm/model'
 import {
   Plugin,
@@ -17,6 +18,7 @@ import {
   type Transaction,
 } from '@tiptap/pm/state'
 import type { Decoration, EditorView } from '@tiptap/pm/view'
+import { onlyMovesSignature } from '../apps/docs/src/renderer/editor/signature-picture'
 import type { EditScope, EditorToHost, RefusalPlace } from './embed-protocol'
 import { blockControlKey } from './blockControl'
 import { opensWithBox } from './boxGap'
@@ -251,7 +253,7 @@ export const editScopePlugin = (post: (msg: EditorToHost) => void) =>
         post({ type: 'vound:editRefused', where: 'outsideFields' })
         return false
       }
-      if (!isUserEdit(tr)) return true
+      if (!isUserEdit(tr) || onlyMovesSignature(tr)) return true
       if (breaksControl(tr)) return false
       const where = refusalOf(tr, state)
       if (where) post({ type: 'vound:editRefused', where })

@@ -7,7 +7,18 @@ import { editScopePlugin, setEditScope } from '../editScope'
 import type { EditorToHost, SlotMarker } from '../embed-protocol'
 import { HOST_WRITE_META } from '../fieldWrite'
 import { markersPlugin, setMarkers } from '../markersPlugin'
-import { doc, fieldPara, para, paragraphs, protectedBlock, schema } from './markerSchema'
+import {
+  doc,
+  fieldPara,
+  para,
+  paragraphs,
+  pictureParagraph,
+  protectedBlock,
+  schema,
+} from './markerSchema'
+import { history, undo } from '@tiptap/pm/history'
+import { placeSignature } from '../../apps/docs/src/renderer/editor/signature-picture'
+import { signatureDrawingXml } from '../../packages/docx-engine/tests/helpers/signature-drawing'
 
 const field = (paragraph: number): SlotMarker => ({
   id: `f${paragraph}`,
@@ -244,6 +255,86 @@ describe('editScopePlugin', () => {
       )
       expect(view.state.doc.nodeAt(pos)?.attrs.fieldDisplay.left).toBe('Beispiel')
       expect(post).not.toHaveBeenCalled()
+    })
+  })
+
+  describe("VOUND's signature picture", () => {
+    /** a field in paragraph 1; the signature picture in paragraph 4 and another floating picture in
+     *  paragraph 5, both outside the fields */
+    function lockedPictureView() {
+      const post = vi.fn<(msg: EditorToHost) => void>()
+      const state = EditorState.create({
+        schema,
+        doc: doc(
+          ...paragraphs(0, 4),
+          pictureParagraph(4, 'Max Mustermann', signatureDrawingXml()),
+          pictureParagraph(5, 'Logo', signatureDrawingXml({ name: 'Picture 3' })),
+        ),
+        plugins: [markersPlugin, editScopePlugin(post), history()],
+      })
+      view = new EditorView(document.createElement('div'), { state })
+      setMarkers(view, [field(1)])
+      setEditScope('fields')
+      return { v: view, post }
+    }
+    const pictureIn = (v: EditorView, index: number) =>
+      start(v, index) + 1 + 'Max Mustermann'.length
+    const logoIn = (v: EditorView) => start(v, 5) + 1 + 'Logo'.length
+    const moved = { offsetXEmu: 95250, offsetYEmu: -190500, widthPx: 188.98, heightPx: 47.24 }
+
+    it('accepts dragging it in fields scope', () => {
+      const { v, post } = lockedPictureView()
+      v.dispatch(placeSignature(v.state.tr, pictureIn(v, 4), moved))
+      expect(v.state.doc.nodeAt(pictureIn(v, 4))?.attrs).toMatchObject(moved)
+      expect(post).not.toHaveBeenCalled()
+    })
+
+    it('accepts resizing it in fields scope', () => {
+      const { v, post } = lockedPictureView()
+      const resized = { ...moved, widthPx: 151.18, heightPx: 37.8 }
+      v.dispatch(placeSignature(v.state.tr, pictureIn(v, 4), resized))
+      expect(v.state.doc.nodeAt(pictureIn(v, 4))?.attrs).toMatchObject(resized)
+      expect(post).not.toHaveBeenCalled()
+    })
+
+    it('takes the undo of a move', () => {
+      const { v } = lockedPictureView()
+      v.dispatch(placeSignature(v.state.tr, pictureIn(v, 4), moved))
+      undo(v.state, v.dispatch)
+      expect(v.state.doc.nodeAt(pictureIn(v, 4))?.attrs.offsetYEmu).toBe(-450000)
+    })
+
+    it('still refuses a text edit outside the fields, alone or with a picture move', () => {
+      const { v, post } = lockedPictureView()
+      const before = v.state.doc
+      typeAt(v, 0)
+      expect(v.state.doc.eq(before)).toBe(true)
+      expect(post).toHaveBeenCalledWith({ type: 'vound:editRefused', where: 'outsideFields' })
+
+      post.mockClear()
+      const tr = placeSignature(v.state.tr, pictureIn(v, 4), moved).insertText('x', start(v, 0) + 2)
+      v.dispatch(tr)
+      expect(v.state.doc.eq(before)).toBe(true)
+      expect(post).toHaveBeenCalledWith({ type: 'vound:editRefused', where: 'outsideFields' })
+    })
+
+    it('refuses a change to anything of the signature picture but its place and size', () => {
+      const { v } = lockedPictureView()
+      const before = v.state.doc
+      const pos = pictureIn(v, 4)
+      const node = v.state.doc.nodeAt(pos)!
+      v.dispatch(v.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, xml: '<w:drawing/>' }))
+      expect(v.state.doc.eq(before)).toBe(true)
+    })
+
+    it('leaves any other picture as it was', () => {
+      const { v, post } = lockedPictureView()
+      const before = v.state.doc
+      const pos = logoIn(v)
+      const node = v.state.doc.nodeAt(pos)!
+      v.dispatch(v.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, ...moved }))
+      expect(v.state.doc.eq(before)).toBe(true)
+      expect(post).toHaveBeenCalledWith({ type: 'vound:editRefused', where: 'outsideFields' })
     })
   })
 })
