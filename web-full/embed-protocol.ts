@@ -33,7 +33,12 @@
  *                  { type: 'vound:editScope', scope: EditScope }               review mode: what the reviewer may type in (editScope.ts)
  *                  { type: 'vound:reveal', requestId, text, pageHint? }        scroll to a cited passage and mark it (reveal.ts);
  *                                                                              pageHint (1-based) picks among several matches
- * Iframe → host:   { type: 'vound:ready' }                                     the editor subscribed to open requests
+ *                  { type: 'vound:removeSignature', id: string }               take VOUND's signature picture off the field's
+ *                                                                              blocks at once (signatureRemoval.ts), answered
+ *                                                                              with vound:signatureRemoved; only to an editor
+ *                                                                              whose vound:ready lists 'removeSignature'
+ * Iframe → host:   { type: 'vound:ready', features? }                          the editor subscribed to open requests; features:
+ *                                                                              what this editor does beyond the first protocol
  *                  { type: 'vound:saved', name: string, bytes: ArrayBuffer }   every save (⌘S, File › Save, 'save' command)
  *                  { type: 'vound:dirty', dirty: boolean }                     unsaved changes appeared or were saved; sent on change
  *                  { type: 'vound:error', message: string }                    open or save failed
@@ -69,12 +74,17 @@
  *                                                                              document is in the editor
  *                  { type: 'vound:opened' }                                    the document of the last vound:open is in the
  *                                                                              editor (once per open)
+ *                  { type: 'vound:signatureRemoved', id, removed: boolean }    the answer to vound:removeSignature: removed
+ *                                                                              false when the field showed no signature picture
  *
  * Both sides check the sender. The editor accepts a message only when event.origin is its own origin
  * and event.source is window.parent (embedMessages.ts); the host should accept one only from the
  * iframe's contentWindow on its own origin. Both post with targetOrigin = window.location.origin, so
  * host and editor have to be served from the same origin. Bytes travel as transferable ArrayBuffers.
  */
+/** what an editor does beyond the first protocol, listed on vound:ready so a host can tell */
+export const EDITOR_FEATURES = ['removeSignature'] as const
+export type EditorFeature = (typeof EDITOR_FEATURES)[number]
 export type MarkerTone = 'proposed' | 'gap' | 'conditional' | 'refused' | 'accepted' | 'rejected' | 'otherParty'
 /** What a field's chip offers; the host sends the set per field. 'sign' signs a signature field, 'unsign' takes its
  *  picture off again: neither makes the field's text typeable (markers.ts). */
@@ -166,8 +176,9 @@ export type HostToEditor =
   | { type: 'vound:reopenField'; block: BlockRef }
   | { type: 'vound:editScope'; scope: EditScope }
   | { type: 'vound:reveal'; requestId: string; text: string; pageHint?: number }
+  | { type: 'vound:removeSignature'; id: string }
 export type EditorToHost =
-  | { type: 'vound:ready' }
+  | { type: 'vound:ready'; features?: EditorFeature[] }
   | { type: 'vound:saved'; name: string; bytes: ArrayBuffer }
   | { type: 'vound:dirty'; dirty: boolean }
   | { type: 'vound:error'; message: string }
@@ -183,4 +194,5 @@ export type EditorToHost =
   | { type: 'vound:pageList'; width: number }
   | { type: 'vound:revealResult'; requestId: string; found: boolean }
   | { type: 'vound:opened' }
+  | { type: 'vound:signatureRemoved'; id: string; removed: boolean }
 export const isEmbedded = (): boolean => window.parent !== window

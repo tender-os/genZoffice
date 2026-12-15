@@ -128,6 +128,7 @@ export function readHostMessage(data: unknown): HostToEditor | null {
     return markers ? { type: 'vound:markers', markers } : null
   }
   if (data.type === 'vound:scrollTo' && typeof data.id === 'string') return { type: 'vound:scrollTo', id: data.id }
+  if (data.type === 'vound:removeSignature' && typeof data.id === 'string') return { type: 'vound:removeSignature', id: data.id }
   if (data.type === 'vound:focus' && (typeof data.id === 'string' || data.id === null)) return { type: 'vound:focus', id: data.id }
   if (data.type === 'vound:setFieldValue' && data.replaces === 'gap') {
     const { requestId, value } = data

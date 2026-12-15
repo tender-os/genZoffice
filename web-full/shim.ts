@@ -20,7 +20,7 @@
 // vite.config.ts); in review mode they keep the field chip's gutter free and cap the fit at 100 %.
 import type { Editor } from '@tiptap/core'
 import { htmlLang } from '@genoffice/i18n'
-import { isEmbedded, type EditorToHost, type OpenMode, type SlotMarker } from './embed-protocol'
+import { EDITOR_FEATURES, isEmbedded, type EditorToHost, type OpenMode, type SlotMarker } from './embed-protocol'
 import { acceptsHostMessage, readHostMessage } from './embedMessages'
 import { embeddedSave } from './embeddedSave'
 import { embedLang } from './embedLocale'
@@ -33,6 +33,7 @@ import { applyFieldValue, placeCaret } from './fieldWrite'
 import { reopenField, settleField } from './fieldSettle'
 import { markersKey, markersOnSave, markersPlugin, scrollToMarker, setCurrent, setMarkers, resetMarkers } from './markersPlugin'
 import { enterReviewMode, leaveReviewMode } from './reviewMode'
+import { removeSignaturePictures } from './signatureRemoval'
 import { reviewFitWidth, reviewFitZoom } from './reviewGutter'
 import { menuShows } from './reviewMenu'
 import { enterViewMode, leaveViewMode } from './viewMode'
@@ -142,7 +143,7 @@ const known: Record<string, unknown> = {
   saveDocxNew: (defaultName: string, data: ArrayBuffer) => persist(`/local/${defaultName}`, data, true),
   saveDocxTo: (path: string, data: ArrayBuffer) => persist(path, data, false),
   writeRecoveryCopy: async () => ({ ok: true }),
-  onOpenDocx: (h: Handler) => { openHandler = h; if (embedded) toHost({ type: 'vound:ready' }); return () => { openHandler = null } },
+  onOpenDocx: (h: Handler) => { openHandler = h; if (embedded) toHost({ type: 'vound:ready', features: [...EDITOR_FEATURES] }); return () => { openHandler = null } },
   hostDirty,
   // the app reports its zoom on every change (vite.config.ts, hostReportsZoom)
   reportZoom: (zoom: number) => toHost({ type: 'vound:zoom', zoom }),
@@ -238,6 +239,11 @@ export function installDesktopShim() {
         case 'vound:reveal':
           reveals.reveal(hostEditor?.view ?? null, msg)
           break
+        case 'vound:removeSignature': {
+          const removed = hostEditor ? removeSignaturePictures(hostEditor.view, msg.id) : false
+          toHost({ type: 'vound:signatureRemoved', id: msg.id, removed })
+          break
+        }
       }
     })
   }
