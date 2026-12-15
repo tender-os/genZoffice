@@ -1405,9 +1405,13 @@ export async function saveDocx(
   }
 
   // ---- footnotes / endnotes: regenerate the part from the full desired list ----
+  // A list equal to the opened notes leaves its part as it was: a rebuild would still
+  // change its bytes (line endings, attribute order) though nobody changed a note.
   const notesParts: Array<{ path: string; xml: string; isNew: boolean; kind: NoteKind }> = []
+  const openedNotes = { footnote: parsed.footnotes, endnote: parsed.endnotes }
   const planNotes = async (kind: NoteKind, notes: NoteInfo[] | undefined) => {
     if (!notes) return
+    if (JSON.stringify(notes) === JSON.stringify(openedNotes[kind])) return
     const path = NOTE_PART_PATH[kind]
     const file = zip.file(path)
     const originalXml = file ? await file.async('string') : null

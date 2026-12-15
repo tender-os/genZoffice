@@ -114,7 +114,8 @@ export function readHostMessage(data: unknown): HostToEditor | null {
   if (!isRecord(data)) return null
   if (data.type === 'vound:open' && typeof data.name === 'string' && data.bytes instanceof ArrayBuffer) {
     // an unknown mode opens the document as without one
-    const open = { type: 'vound:open', name: data.name, bytes: data.bytes } as const
+    // keepView: a newer revision of the open document, opened where the reviewer is (viewHold.ts)
+    const open = { type: 'vound:open', name: data.name, bytes: data.bytes, ...(data.keepView === true ? { keepView: true } : {}) } as const
     const mode = openModes.find((known) => known === data.mode)
     return mode ? { ...open, mode } : open
   }
@@ -128,6 +129,7 @@ export function readHostMessage(data: unknown): HostToEditor | null {
     return markers ? { type: 'vound:markers', markers } : null
   }
   if (data.type === 'vound:scrollTo' && typeof data.id === 'string') return { type: 'vound:scrollTo', id: data.id }
+  if (data.type === 'vound:removeSignature' && typeof data.id === 'string') return { type: 'vound:removeSignature', id: data.id }
   if (data.type === 'vound:focus' && (typeof data.id === 'string' || data.id === null)) return { type: 'vound:focus', id: data.id }
   if (data.type === 'vound:setFieldValue' && data.replaces === 'gap') {
     const { requestId, value } = data

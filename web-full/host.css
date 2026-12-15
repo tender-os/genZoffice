@@ -49,6 +49,19 @@ html.vound-review .ribbon { display: none !important; }
 html.vound-review .ribbon-tabs { display: none !important; }
 html.vound-review .status-bar { display: none !important; }
 html.vound-review .paste-chip { display: none !important; }
+/* No note editing in a review limited to the fields: the host refuses a save that changes the notes parts, and
+   the review lock refuses removing a note's reference from the text, so a deleted note was refused with every
+   save after it. No edit or delete button on a note, no double click on a footnote in the page gap. A review of
+   the whole document keeps them. */
+html.vound-review.vound-fields-only .page-note-btn { display: none !important; }
+html.vound-review.vound-fields-only .page-gap-note { pointer-events: none !important; }
+/* The last page's footnotes are drawn as a block after the page, over the body's bottom, which the pagination
+   keeps free for them. Their white ground hid a signature picture dropped under them; without it the picture
+   shows, and a press on it reaches it (apps/docs signature-picture.ts). */
+html.vound-review .page-notes:not(.page-endnotes) { background: transparent !important; }
+/* Nor a comment change: word/comments.xml is another part the host refuses to see changed. The panel still opens
+   on a comment in the text, to read it. */
+html.vound-review.vound-fields-only :is(.comment-card-edit, .comment-card-del, .comment-thread-actions) { display: none !important; }
 @media screen { html.vound-review .editor-scroll { padding-top: var(--vound-review-top) !important; } }
 /* The page centred in the canvas with a gutter right of it for the field chip (reviewGutter.ts): a grid of
    three columns, the page in the middle. Both sides share the spare width; the right one never gets less
@@ -159,6 +172,9 @@ html.vound-review {
   --vound-chip-muted: hsl(220 8% 44%);
   --vound-chip-hover: hsl(220 14% 96%);
   --vound-chip-on-fill: #fff;
+  /* the sign tab: the host's primary button (10x VoundButton primary, the PDF and Excel sign tabs) */
+  --vound-sign-tab: hsl(220 12% 13%);
+  --vound-sign-tab-hover: hsla(220 12% 13% / .9);
   --vound-chip-shadow: 0 18px 44px -18px hsla(220 15% 11% / .28), 0 1px 2px hsla(220 15% 11% / .06);
   --vound-tether: hsla(259 70% 59% / .45);
   --vound-tether-missing: hsla(38 90% 50% / .6);
@@ -410,3 +426,29 @@ html.vound-review .ctx-item .copilot-badge-menu { background: var(--vound-propos
 .vound-chip[data-size="compact"] :is(.vound-chip-ask, .vound-chip-sign):is(:hover, :focus-visible)::before { clip-path: inset(0 round 999px); }
 @media (prefers-reduced-motion: reduce) { .vound-chip-btn, html.vound-review .vound-slot { transition: none; } }
 @media print { .vound-chip-layer { display: none !important; } }
+/* the signature controls (signatureControls.ts): a field's sign tab and the selected picture's remove, shown
+   without hover just above the field or the picture, in a zero-height layer like the chip's */
+.vound-signature-controls { position: relative; width: 0; height: 0; }
+.vound-signature-control {
+  position: absolute;
+  z-index: 22;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px 4px 7px;
+  transform: translateY(-100%);
+  border-radius: 999px;
+  font: 600 12px/1 system-ui, sans-serif;
+  white-space: nowrap;
+  width: max-content;
+  cursor: pointer;
+  box-shadow: var(--vound-chip-shadow);
+}
+.vound-signature-control svg { display: block; width: 14px; height: 14px; flex: none; }
+.vound-signature-control:focus-visible { outline: 2px solid var(--vound-proposed-bar); outline-offset: 1px; }
+/* the field's sign tab, also while it signs ("Wird unterschrieben …"): the host's black primary button */
+.vound-signature-control-sign { border: 0; background: var(--vound-sign-tab); color: var(--vound-chip-on-fill); }
+.vound-signature-control-sign:hover { background: var(--vound-sign-tab-hover); }
+.vound-signature-control-unsign { border: 1px solid var(--vound-chip-border); background: var(--vound-chip-surface); color: var(--vound-chip-ink); }
+.vound-signature-control-unsign:hover { background: var(--vound-rejected-bar); border-color: var(--vound-rejected-bar); color: var(--vound-chip-on-fill); }
+@media print { .vound-signature-controls { display: none !important; } }

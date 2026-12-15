@@ -29,6 +29,7 @@ import {
 } from './formTextField'
 import { undoCaretKey, undoCaretPlugin } from './undoCaret'
 import { mountFieldChip } from './fieldChip'
+import { mountSignatureControls } from './signatureControls'
 import { fieldRingKey, fieldRingPlugin } from './fieldRing'
 import { pageListKey, pageListPlugin } from './pageList'
 import { fieldReportingKey, fieldReportingPlugin } from './fieldReporting'
@@ -134,15 +135,15 @@ function blockShortcut(event: KeyboardEvent) {
   event.stopPropagation()
   if (!keepsNativeAction(event, mac)) event.preventDefault()
 }
-/** the field chip of the editor in review mode, mounted once per editor view */
+/** the field chip and the signature controls of the editor in review mode, mounted once per editor view */
 let chip: { view: EditorView; unmount: () => void } | null = null
 
 /** ahead of every other plugin: their keymaps and paste handlers would act first otherwise */
 const first = (plugin: Plugin, plugins: Plugin[]) => [plugin, ...plugins]
 
 /** Marks the page for host.css, registers the plugins once, blocks the document-tool shortcuts,
- *  reports the reviewer's edits and caret moves in marked blocks through `post`, and mounts the field chip,
- *  whose presses go through `post` too. */
+ *  reports the reviewer's edits and caret moves in marked blocks through `post`, and mounts the field chip and
+ *  the signature controls, whose presses go through `post` too. */
 export function enterReviewMode(editor: Editor, post: (msg: EditorToHost) => void): void {
   document.documentElement.classList.add('vound-review')
   // the same listener added twice is one listener
@@ -159,7 +160,15 @@ export function enterReviewMode(editor: Editor, post: (msg: EditorToHost) => voi
   if (!pageListKey.get(editor.state)) editor.registerPlugin(pageListPlugin(post))
   if (chip?.view === editor.view) return
   chip?.unmount()
-  chip = { view: editor.view, unmount: mountFieldChip(editor.view, post) }
+  const unmountChip = mountFieldChip(editor.view, post)
+  const unmountSignatureControls = mountSignatureControls(editor.view, post)
+  chip = {
+    view: editor.view,
+    unmount: () => {
+      unmountChip()
+      unmountSignatureControls()
+    },
+  }
 }
 
 /** Back to the plain embedded editor, for a vound:open without review mode. */

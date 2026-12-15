@@ -19,6 +19,17 @@ describe('readHostMessage', () => {
     expect(readHostMessage({ type: 'vound:command', command: 'save' })).toEqual({ type: 'vound:command', command: 'save' })
   })
 
+  it("reads the host's request to take a field's signature picture off, only with the field's id", () => {
+    expect(readHostMessage({ type: 'vound:removeSignature', id: 's9' })).toEqual({ type: 'vound:removeSignature', id: 's9' })
+    expect(readHostMessage({ type: 'vound:removeSignature' })).toBeNull()
+  })
+
+  it('reads vound:open that keeps the view, for a newer revision of the open document', () => {
+    const bytes = new ArrayBuffer(4)
+    expect(readHostMessage({ type: 'vound:open', name: 'a.docx', bytes, mode: 'review', keepView: true })).toEqual({ type: 'vound:open', name: 'a.docx', bytes, mode: 'review', keepView: true })
+    expect(readHostMessage({ type: 'vound:open', name: 'a.docx', bytes, keepView: 'yes' })).toEqual({ type: 'vound:open', name: 'a.docx', bytes })
+  })
+
   it('reads vound:open with mode review', () => {
     const bytes = new ArrayBuffer(4)
     expect(readHostMessage({ type: 'vound:open', name: 'a.docx', bytes, mode: 'review' })).toEqual({ type: 'vound:open', name: 'a.docx', bytes, mode: 'review' })
