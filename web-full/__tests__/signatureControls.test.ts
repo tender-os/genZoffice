@@ -93,6 +93,17 @@ describe('signature controls', () => {
     expect(controls()).toHaveLength(0)
   })
 
+  // The break: the first press after the page opened did nothing. It focused the editor, the document's DOM
+  // changed, and the controls were drawn again: the button under the pointer was a new one by the release.
+  it('keeps the same button when the page is drawn again, so a press across the redraw lands', async () => {
+    controlsView([marker('s1', 1, ['sign'])])
+    const [before] = controls()
+    view!.dom.classList.add('ProseMirror-focused')
+    view!.dom.setAttribute('data-redraw', '1')
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    expect(controls()[0]).toBe(before)
+  })
+
   it('posts nothing for a field that no longer offers the action', () => {
     const { post } = controlsView([marker('s1', 1, ['sign'])])
     const [tab] = controls()

@@ -56,8 +56,13 @@ function controlButton(kind: 'sign' | 'unsign', marker: SlotMarker) {
   button.setAttribute('aria-label', `${label}: ${marker.label}`)
   button.dataset.id = marker.id
   button.dataset.action = kind
+  button.dataset.key = controlKey(kind, marker)
   return button
 }
+
+/** what a control shows: a control placed again for the same key keeps its element */
+const controlKey = (kind: 'sign' | 'unsign', marker: SlotMarker) =>
+  `${kind} ${marker.id} ${marker.actionTitles?.[kind] ?? ''}`
 
 /** Shows the sign tab of every open signature field and the remove of the selected signature picture, posting a
  *  press through `post`; returns the unmount. Mounted for review mode only (reviewMode.ts). */
@@ -65,6 +70,14 @@ export function mountSignatureControls(view: EditorView, post: (msg: EditorToHos
   const ownerDocument = view.dom.ownerDocument
   const layer = ownerDocument.createElement('div')
   layer.className = 'vound-signature-controls'
+
+  // A press across a redraw must land on the element it went down on: the first press after the page opened
+  // focuses the editor, which changes the document's DOM and places the controls again before the release.
+  const kept = (kind: 'sign' | 'unsign', marker: SlotMarker) =>
+    [...layer.children].find(
+      (child): child is HTMLButtonElement =>
+        child instanceof HTMLButtonElement && child.dataset.key === controlKey(kind, marker),
+    ) ?? controlButton(kind, marker)
 
   const place = () => {
     const container = scrollContainer(view)
@@ -77,7 +90,7 @@ export function mountSignatureControls(view: EditorView, post: (msg: EditorToHos
       const block = blockOf(view, marker.id)
       if (!block) continue
       const box = block.getBoundingClientRect()
-      const tab = controlButton('sign', marker)
+      const tab = kept('sign', marker)
       tab.style.left = `${box.left - origin.left}px`
       tab.style.top = `${box.top - origin.top - GAP_PX}px`
       controls.push(tab)
@@ -86,12 +99,14 @@ export function mountSignatureControls(view: EditorView, post: (msg: EditorToHos
     const signed = picture ? signedFieldOf(view, picture) : undefined
     if (picture && signed) {
       const box = picture.getBoundingClientRect()
-      const remove = controlButton('unsign', signed)
+      const remove = kept('unsign', signed)
       remove.style.left = `${box.left - origin.left}px`
       remove.style.top = `${box.top - origin.top - GAP_PX}px`
       controls.push(remove)
     }
-    layer.replaceChildren(...controls)
+    // only a different set of controls replaces the layer's children; the same set is just moved
+    const same = controls.length === layer.children.length && controls.every((control, i) => layer.children[i] === control)
+    if (!same) layer.replaceChildren(...controls)
   }
 
   let frame = 0
