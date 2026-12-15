@@ -3,7 +3,7 @@
 import type { Node as PmNode } from '@tiptap/pm/model'
 import { Decoration } from '@tiptap/pm/view'
 import { blockControlKey } from './blockControl'
-import type { BlockRef, MarkerTone, SlotMarker } from './embed-protocol'
+import type { BlockRef, FieldAction, MarkerTone, SlotMarker } from './embed-protocol'
 
 export const MARKER_CLASS = 'vound-slot'
 export const CURRENT_CLASS = 'vound-slot-current'
@@ -25,6 +25,9 @@ const cellTypes = ['docTableCell', 'docTableHeader']
 /** the tone a node shows when several slots share it: the one that needs attention most comes first */
 const tonePriority: MarkerTone[] = ['rejected', 'gap', 'refused', 'conditional', 'proposed', 'accepted', 'otherParty']
 const attentionRank = (marker: SlotMarker) => tonePriority.indexOf(marker.tone)
+/** signing a field and taking its picture off change no text: a field offering only these takes no typing */
+const SIGNATURE_ACTIONS: FieldAction[] = ['sign', 'unsign']
+const editsText = (action: FieldAction) => !SIGNATURE_ACTIONS.includes(action)
 
 type Located = { pos: number; node: PmNode }
 type Group = { target: Located; markers: SlotMarker[] }
@@ -99,7 +102,7 @@ function nodeDecoration(target: Located, markers: SlotMarker[], currentId: strin
   const slotIds = markers.map((marker) => marker.id)
   const shown = markers.reduce((top, marker) => (attentionRank(marker) < attentionRank(top) ? marker : top))
   const current = currentId !== null && slotIds.includes(currentId) ? ` ${CURRENT_CLASS}` : ''
-  const isField = markers.some((marker) => marker.actions.length > 0 || marker.entry === 'ownText')
+  const isField = markers.some((marker) => marker.actions.some(editsText) || marker.entry === 'ownText')
   const field = isField ? ` ${FIELD_CLASS}` : ''
   const togglesOnly = isField && markers.every((marker) => marker.entry === 'toggle')
   const toggle = togglesOnly ? ` ${TOGGLE_CLASS}` : ''

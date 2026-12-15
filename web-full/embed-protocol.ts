@@ -76,8 +76,9 @@
  * host and editor have to be served from the same origin. Bytes travel as transferable ArrayBuffers.
  */
 export type MarkerTone = 'proposed' | 'gap' | 'conditional' | 'refused' | 'accepted' | 'rejected' | 'otherParty'
-/** What a field's chip offers; the host sends the set per field. */
-export const FIELD_ACTIONS = ['accept', 'reject', 'fill', 'ask', 'restore', 'blank', 'format'] as const
+/** What a field's chip offers; the host sends the set per field. 'sign' signs a signature field, 'unsign' takes its
+ *  picture off again: neither makes the field's text typeable (markers.ts). */
+export const FIELD_ACTIONS = ['accept', 'reject', 'fill', 'ask', 'restore', 'blank', 'format', 'sign', 'unsign'] as const
 export type FieldAction = (typeof FIELD_ACTIONS)[number]
 /** A highlight on one paragraph of the opened document, named by its source paragraph index: the
  *  paragraph's w:p among all w:p of the original document.xml. `cell` highlights the table cell

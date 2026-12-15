@@ -5,8 +5,9 @@
 // another cell after it in its row the tether leaves the ring's bottom right corner, runs along its bottom
 // edge past the table and bends up into the margin, so it covers no text and no neighbour owns it; in a
 // multi-column section the tether is left out, the next column may lie in its way. A block holding several
-// fields gets one labelled row per field, in the order of its data-vound-slot ids. A press posts
-// vound:fieldAction; the host decides what it does. Format (T) also sends where it is, for the host's menu.
+// fields gets one labelled row per field, in the order of its data-vound-slot ids. A signature field's sign or
+// remove button takes a row of its own under its other buttons, so its chip is no wider than another field's.
+// A press posts vound:fieldAction; the host decides what it does. Format (T) also sends where it is, for the host's menu.
 //
 // The chip and tether live in a zero-height layer inside the page's scroll container, so they scroll with
 // the document; a scroll or a resize hides them anyway, and 220ms after it the caret's field shows its chip
@@ -44,6 +45,17 @@ const TYPE_SVG =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
   '<path d="M12 4v16"/><path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2"/><path d="M9 20h6"/></svg>'
 
+/** lucide pen-line, the host's icon for signing a field */
+const PEN_LINE_SVG =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg>'
+
+/** lucide trash-2, the host's icon for taking a signature picture off */
+const TRASH_SVG =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>' +
+  '<line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>'
+
 type ButtonIcon = { text: string } | { svg: string }
 /** each button's icon and its German title, which a title from the host replaces */
 const BUTTONS: Record<FieldAction, { icon: ButtonIcon; title: string }> = {
@@ -54,6 +66,22 @@ const BUTTONS: Record<FieldAction, { icon: ButtonIcon; title: string }> = {
   restore: { icon: { text: '↺' }, title: 'KI-Wert wiederherstellen' },
   blank: { icon: { svg: CIRCLE_SLASH_SVG }, title: 'Als bewusst leer markieren' },
   format: { icon: { svg: TYPE_SVG }, title: 'Format' },
+  sign: { icon: { svg: PEN_LINE_SVG }, title: 'Unterschreiben' },
+  unsign: { icon: { svg: TRASH_SVG }, title: 'Unterschrift entfernen' },
+}
+
+/** the buttons that grow into a pill naming themselves on hover; the others show their title as a tooltip */
+const PILL_ACTIONS: FieldAction[] = ['ask', 'sign']
+
+/** signing and taking the signature off: a row of their own under the field's other buttons, so a signature
+ *  field's chip is no wider than any other field's */
+const SIGNATURE_ACTIONS: FieldAction[] = ['sign', 'unsign']
+
+/** a field's buttons in rows: the decisions and the rest, then its signature button; one row when it has only one kind */
+function buttonRowsOf(marker: SlotMarker) {
+  const main = marker.actions.filter((action) => !SIGNATURE_ACTIONS.includes(action))
+  const signature = marker.actions.filter((action) => SIGNATURE_ACTIONS.includes(action))
+  return main.length > 0 && signature.length > 0 ? [main, signature] : [marker.actions]
 }
 
 /** tones of a field with no value yet: their tether is amber */
@@ -100,7 +128,7 @@ function inColumns(view: EditorView, block: Element) {
 /** the largest chip size whose row with the most buttons fits the room on one line (labels shrink or wrap); null
  *  when none does. The gutter always holds a regular row of MAX_CHIP_BUTTONS, so only a longer row goes compact. */
 function chipSizeFor(fields: SlotMarker[], room: number) {
-  const most = Math.max(...fields.map((marker) => marker.actions.length))
+  const most = Math.max(...fields.flatMap((marker) => buttonRowsOf(marker).map((row) => row.length)))
   const sizes = most > MAX_CHIP_BUTTONS ? CHIP_SIZE_ORDER : CHIP_SIZE_ORDER.slice(0, 1)
   return sizes.find((size) => chipRowWidth(most, size) <= room) ?? null
 }
@@ -139,30 +167,34 @@ function chipButton(marker: SlotMarker, action: FieldAction) {
   else button.textContent = icon.text
   const title = marker.actionTitles?.[action] ?? ownTitle(action)
   button.setAttribute('aria-label', title)
-  // Fill with AI shows its title in the pill it grows into on hover, the others as a tooltip
-  if (action === 'ask') button.dataset.label = title
+  // Fill with AI and Sign show their title in the pill they grow into on hover, the others as a tooltip
+  if (PILL_ACTIONS.includes(action)) button.dataset.label = title
   else button.title = title
   button.dataset.id = marker.id
   button.dataset.action = action
   return button
 }
 
-function chipRow(marker: SlotMarker, labelled: boolean) {
+function chipRow(marker: SlotMarker, actions: FieldAction[], label: string | null) {
   const row = document.createElement('div')
   row.className = 'vound-chip-row'
   row.setAttribute('role', 'group')
   row.setAttribute('aria-label', marker.label)
-  if (labelled) {
-    const label = document.createElement('span')
-    label.className = 'vound-chip-label'
-    label.textContent = marker.label
+  if (label !== null) {
+    const labelElement = document.createElement('span')
+    labelElement.className = 'vound-chip-label'
+    labelElement.textContent = label
     // the label may be cut short in a narrow gutter
-    label.title = marker.label
-    row.append(label)
+    labelElement.title = label
+    row.append(labelElement)
   }
-  row.append(...marker.actions.map((action) => chipButton(marker, action)))
+  row.append(...actions.map((action) => chipButton(marker, action)))
   return row
 }
+
+/** a field's rows: its label (when the block holds several fields) on the first */
+const chipRows = (marker: SlotMarker, labelled: boolean) =>
+  buttonRowsOf(marker).map((actions, index) => chipRow(marker, actions, labelled && index === 0 ? marker.label : null))
 
 /** Shows the chip for hovered marked blocks of `view` and posts a pressed button through `post`; returns
  *  the unmount. Mounted for review mode only (reviewMode.ts). */
@@ -232,8 +264,9 @@ export function mountFieldChip(view: EditorView, post: (msg: EditorToHost) => vo
     const size = chipSizeFor(fields, room)
     if (!size) return hideChip()
     chip.dataset.size = size
-    chip.replaceChildren(...fields.map((marker) => chipRow(marker, labelled)))
-    chip.classList.toggle('vound-chip-rows', fields.length > 1)
+    const rows = fields.flatMap((marker) => chipRows(marker, labelled))
+    chip.replaceChildren(...rows)
+    chip.classList.toggle('vound-chip-rows', rows.length > 1)
     chip.style.maxWidth = `${room}px`
     chip.hidden = false
     const origin = layer.getBoundingClientRect()

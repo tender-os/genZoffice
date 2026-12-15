@@ -111,6 +111,47 @@ describe('mountFieldChip', () => {
     expect(chip()!.querySelector<HTMLButtonElement>('.vound-chip-blank')!.title).toBe('Als bewusst leer markieren')
   })
 
+  it('shows a sign button that names itself on hover with the host\'s title, and posts sign', () => {
+    const { v, post } = chipView([
+      { ...marker('unterschrift', 1, ['accept', 'sign']), actionTitles: { sign: 'Sign' } },
+      marker('zweite', 3, ['sign']),
+    ])
+    hover(block(v, 'unterschrift'))
+    const sign = chip()!.querySelector<HTMLButtonElement>('.vound-chip-sign')!
+    expect(sign.dataset.label).toBe('Sign')
+    expect(sign.getAttribute('aria-label')).toBe('Sign')
+    expect(sign.querySelector('svg')).not.toBeNull()
+    sign.click()
+    expect(post).toHaveBeenCalledWith({ type: 'vound:fieldAction', id: 'unterschrift', action: 'sign' })
+
+    hover(block(v, 'zweite'))
+    expect(chip()!.querySelector<HTMLButtonElement>('.vound-chip-sign')!.dataset.label).toBe('Unterschreiben')
+  })
+
+  it('puts the signature button on a row of its own, so a full row and it still fit the narrowest gutter', () => {
+    gutterRight = 900 + GUTTER_RESERVE_PX
+    const { v } = chipView([marker('unterschrift', 1, ['accept', 'reject', 'ask', 'format', 'sign'])])
+    hover(block(v, 'unterschrift'))
+
+    expect(shown()).toBe(true)
+    expect(chip()!.dataset.size).toBe('compact')
+    const rows = [...chip()!.querySelectorAll('.vound-chip-row')]
+    expect(rows.map((row) => [...row.querySelectorAll('button')].map((b) => b.dataset.action))).toEqual([
+      ['accept', 'reject', 'ask', 'format'],
+      ['sign'],
+    ])
+  })
+
+  it('shows a remove button on a signed field, and posts unsign', () => {
+    const { v, post } = chipView([marker('unterschrift', 1, ['accept', 'unsign'])])
+    hover(block(v, 'unterschrift'))
+    const remove = chip()!.querySelector<HTMLButtonElement>('.vound-chip-unsign')!
+    expect(remove.title).toBe('Unterschrift entfernen')
+    expect(remove.querySelector('svg')).not.toBeNull()
+    remove.click()
+    expect(post).toHaveBeenCalledWith({ type: 'vound:fieldAction', id: 'unterschrift', action: 'unsign' })
+  })
+
   it('fits four buttons on one line in the narrowest gutter, with compact buttons', () => {
     gutterRight = 900 + GUTTER_RESERVE_PX
     const { v } = chipView([marker('name', 2, ['accept', 'reject', 'ask', 'blank'])])
