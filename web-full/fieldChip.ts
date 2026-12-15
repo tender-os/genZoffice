@@ -44,6 +44,17 @@ const TYPE_SVG =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
   '<path d="M12 4v16"/><path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2"/><path d="M9 20h6"/></svg>'
 
+/** lucide pen-line, the host's icon for signing a field */
+const PEN_LINE_SVG =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg>'
+
+/** lucide trash-2, the host's icon for taking a signature picture off */
+const TRASH_SVG =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>' +
+  '<line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>'
+
 type ButtonIcon = { text: string } | { svg: string }
 /** each button's icon and its German title, which a title from the host replaces */
 const BUTTONS: Record<FieldAction, { icon: ButtonIcon; title: string }> = {
@@ -54,7 +65,12 @@ const BUTTONS: Record<FieldAction, { icon: ButtonIcon; title: string }> = {
   restore: { icon: { text: '↺' }, title: 'KI-Wert wiederherstellen' },
   blank: { icon: { svg: CIRCLE_SLASH_SVG }, title: 'Als bewusst leer markieren' },
   format: { icon: { svg: TYPE_SVG }, title: 'Format' },
+  sign: { icon: { svg: PEN_LINE_SVG }, title: 'Unterschreiben' },
+  unsign: { icon: { svg: TRASH_SVG }, title: 'Unterschrift entfernen' },
 }
+
+/** the buttons that grow into a pill naming themselves on hover; the others show their title as a tooltip */
+const PILL_ACTIONS: FieldAction[] = ['ask', 'sign']
 
 /** tones of a field with no value yet: their tether is amber */
 const MISSING_TONES: MarkerTone[] = ['gap', 'conditional', 'refused', 'otherParty']
@@ -139,8 +155,8 @@ function chipButton(marker: SlotMarker, action: FieldAction) {
   else button.textContent = icon.text
   const title = marker.actionTitles?.[action] ?? ownTitle(action)
   button.setAttribute('aria-label', title)
-  // Fill with AI shows its title in the pill it grows into on hover, the others as a tooltip
-  if (action === 'ask') button.dataset.label = title
+  // Fill with AI and Sign show their title in the pill they grow into on hover, the others as a tooltip
+  if (PILL_ACTIONS.includes(action)) button.dataset.label = title
   else button.title = title
   button.dataset.id = marker.id
   button.dataset.action = action

@@ -40,6 +40,16 @@ describe('markerDecorations', () => {
     )
   })
 
+  it('a field offering only to sign or to take the signature off takes no typing', () => {
+    const [sign, unsign] = ['sign', 'unsign'] as const
+    const markers: SlotMarker[] = [
+      { ...marker('p', 0, 'paragraph', 'gap'), actions: [sign] },
+      { ...marker('c', 2, 'cell', 'accepted'), actions: [unsign] },
+    ]
+    const { decorations } = markerDecorations(sample, markers, null)
+    expect(decorations.map((decoration) => decoration.spec.isField)).toEqual([false, false])
+  })
+
   it('drops an index matching no node or two nodes apart, and marks both halves of a split', () => {
     const twice = doc(para(0, 'a'), para(5, 'one place'), para(6, 'b'), para(5, 'other place'))
     const { decorations, dropped } = markerDecorations(twice, [marker('copied', 5), marker('missing', 9), marker('kept', 0)], null)

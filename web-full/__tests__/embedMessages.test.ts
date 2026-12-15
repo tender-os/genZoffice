@@ -133,6 +133,11 @@ describe('readHostMessage', () => {
     })
   })
 
+  it('reads the sign and unsign actions and their titles', () => {
+    const marker = { id: 'slot:s1', paragraph: 3, scope: 'cell', tone: 'gap', label: 'Unterschrift', actions: ['sign', 'unsign'], actionTitles: { sign: 'Sign', unsign: 'Remove signature' } }
+    expect(readHostMessage({ type: 'vound:markers', markers: [marker] })).toEqual({ type: 'vound:markers', markers: [marker] })
+  })
+
   it('reads the titles the host gives the buttons, and keeps only text titles of known actions', () => {
     const marker = { id: 'slot:s1', paragraph: 3, scope: 'cell', tone: 'proposed', label: 'Ort', actions: ['accept', 'blank'] }
     const actionTitles = { blank: 'Mark as intentionally blank', accept: 'Accept', delete: 'Delete', reject: 4 }
