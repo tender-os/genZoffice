@@ -7861,8 +7861,13 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
 
 /* VOUND's signature picture (signature-picture.ts) floats like any run picture;
    the reviewer drags it to move it. A frame laid over it carries the selection
-   outline and the four corner handles */
+   outline and the four corner handles. It stacks at the frame's level, above
+   the footnotes and header and footer strips in the page gaps, so a picture
+   dropped there can still be grabbed; a click beside it reaches them. The
+   blocks drawn outside the page pass a press on it to the picture
+   (signature-picture.ts) */
 .vound-signature > img {
+  z-index: 6;
   cursor: move;
 }
 

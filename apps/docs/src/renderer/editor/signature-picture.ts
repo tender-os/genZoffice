@@ -215,9 +215,65 @@ function preview(elements: HTMLElement[], start: SignaturePlace, place: Signatur
   }
 }
 
+/** the blocks the page draws over the body: the last page's footnotes, the footnotes in a page gap, the header
+ *  and the footer. Each paints after the page, so over a picture dropped under it, and takes the press */
+const DRAWN_OVER_BODY = '.page-notes, .page-gap-notes, .page-hf, .page-gap-hf'
+
+const covers = (element: Element, x: number, y: number) => {
+  const box = element.getBoundingClientRect()
+  return (
+    box.width > 0 &&
+    box.height > 0 &&
+    x >= box.left &&
+    x <= box.right &&
+    y >= box.top &&
+    y <= box.bottom
+  )
+}
+
+/** the part of a signature picture under the point, the topmost first: a corner handle, the frame, the picture */
+function signaturePartAt(view: EditorView, x: number, y: number) {
+  for (const anchor of view.dom.querySelectorAll('.vound-signature')) {
+    const parts = anchor.querySelectorAll(`.${HANDLE_CLASS}, .${FRAME_CLASS}, img`)
+    const part = [...parts].find((candidate) => covers(candidate, x, y))
+    if (part) return part
+  }
+  return null
+}
+
+/** Passes a press on a block drawn over the body to the signature picture under it; a press beside the picture
+ *  stays with the block */
+function reachUnderDrawnBlocks(view: EditorView) {
+  const onPress = (event: MouseEvent) => {
+    const target = event.target
+    if (event.button !== 0 || !(target instanceof Element) || !target.closest(DRAWN_OVER_BODY))
+      return
+    const part = signaturePartAt(view, event.clientX, event.clientY)
+    if (!part) return
+    event.preventDefault()
+    event.stopPropagation()
+    const { clientX, clientY, screenX, screenY } = event
+    part.dispatchEvent(
+      new MouseEvent('mousedown', {
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+        clientX,
+        clientY,
+        screenX,
+        screenY,
+      }),
+    )
+  }
+  const doc = view.dom.ownerDocument
+  doc.addEventListener('mousedown', onPress, true)
+  return { destroy: () => doc.removeEventListener('mousedown', onPress, true) }
+}
+
 /** drag the signature picture to move it, or a corner handle to resize it; the release dispatches one step */
 export function signaturePicturePlugin(): Plugin {
   return new Plugin({
+    view: reachUnderDrawnBlocks,
     props: {
       handleDOMEvents: {
         mousedown: (view, event) => {

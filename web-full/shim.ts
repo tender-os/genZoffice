@@ -19,6 +19,7 @@
 // Zoom: the app's width fit asks reviewFitWidth and reviewFitZoom (the reviewFitZoom transform in
 // vite.config.ts); in review mode they keep the field chip's gutter free and cap the fit at 100 %.
 import type { Editor } from '@tiptap/core'
+import type { EditorView } from '@tiptap/pm/view'
 import { htmlLang } from '@genoffice/i18n'
 import { EDITOR_FEATURES, isEmbedded, type EditorToHost, type OpenMode, type SlotMarker } from './embed-protocol'
 import { acceptsHostMessage, readHostMessage } from './embedMessages'
@@ -39,6 +40,7 @@ import { menuShows } from './reviewMenu'
 import { enterViewMode, leaveViewMode } from './viewMode'
 import { clearReveal, revealKey, revealPlugin } from './reveal'
 import { createRevealQueue } from './revealQueue'
+import { createViewHold } from './viewHold'
 import { historyReportKey, historyReportPlugin, MENU_COMMANDS, refocusOnReturn, SET_ZOOM_COMMAND } from './hostCommands'
 type Handler = (...args: unknown[]) => void
 const calls: string[] = []
@@ -59,6 +61,11 @@ const enterMode: Record<OpenMode | 'plain', (editor: Editor) => void> = {
 }
 const applyMode = (editor: Editor) => enterMode[openMode](editor)
 const reveals = createRevealQueue(toHost)
+const viewHold = createViewHold(document)
+const documentChanged = (view: EditorView) => {
+  reveals.documentChanged(view)
+  viewHold.arrived(view)
+}
 /** the answer to a field write that arrives before the app handed over its editor */
 const noEditor = { ok: false, reason: 'noBlock' } as const
 // the app reports its unsaved-changes state on every render (vite.config.ts, hostReportsDirty); the host hears changes only
@@ -105,7 +112,7 @@ function handOverEditor(editor: Editor) {
   hostEditor = editor
   // registering a keyed plugin twice throws; a re-run effect hands over the same editor again
   if (!markersKey.getState(editor.state)) editor.registerPlugin(markersPlugin)
-  if (!revealKey.getState(editor.state)) editor.registerPlugin(revealPlugin(reveals.documentChanged))
+  if (!revealKey.getState(editor.state)) editor.registerPlugin(revealPlugin(documentChanged))
   if (!historyReportKey.get(editor.state)) editor.registerPlugin(historyReportPlugin(toHost))
   if (pendingMarkers) setMarkers(editor.view, pendingMarkers)
   pendingMarkers = null
@@ -187,6 +194,8 @@ export function installDesktopShim() {
       if (!msg) return
       switch (msg.type) {
         case 'vound:open': {
+          // first, before the markers go: the still copy shows the view as the reviewer left it
+          if (msg.keepView) viewHold.hold(hostEditor?.view ?? null)
           openMode = msg.mode ?? 'plain'
           if (hostEditor) { resetMarkers(hostEditor.view); clearReveal(hostEditor.view); applyMode(hostEditor) }
           reveals.opening()

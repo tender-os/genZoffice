@@ -24,6 +24,12 @@ describe('readHostMessage', () => {
     expect(readHostMessage({ type: 'vound:removeSignature' })).toBeNull()
   })
 
+  it('reads vound:open that keeps the view, for a newer revision of the open document', () => {
+    const bytes = new ArrayBuffer(4)
+    expect(readHostMessage({ type: 'vound:open', name: 'a.docx', bytes, mode: 'review', keepView: true })).toEqual({ type: 'vound:open', name: 'a.docx', bytes, mode: 'review', keepView: true })
+    expect(readHostMessage({ type: 'vound:open', name: 'a.docx', bytes, keepView: 'yes' })).toEqual({ type: 'vound:open', name: 'a.docx', bytes })
+  })
+
   it('reads vound:open with mode review', () => {
     const bytes = new ArrayBuffer(4)
     expect(readHostMessage({ type: 'vound:open', name: 'a.docx', bytes, mode: 'review' })).toEqual({ type: 'vound:open', name: 'a.docx', bytes, mode: 'review' })

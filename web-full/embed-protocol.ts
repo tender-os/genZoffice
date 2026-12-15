@@ -4,7 +4,10 @@
  *                                                                              values (bg) and none mean English
  * Host → iframe:   { type: 'vound:open', name: string, bytes: ArrayBuffer, mode?: OpenMode }   open a document;
  *                                                                               'review' opens it in review mode,
- *                                                                               'view' read-only (viewMode.ts)
+ *                                                                               'view' read-only (viewMode.ts);
+ *                                                                               keepView: true opens a newer revision
+ *                                                                               of the open document where the reviewer
+ *                                                                               is, with no flash (viewHold.ts)
  *                  { type: 'vound:command', command: 'save' }                 save now (same path as ⌘S)
  *                  { type: 'vound:command', command: 'fillWithAi' }           answer with vound:fillWithAi for the caret
  *                  { type: 'vound:command', command: 'undo' | 'redo' }        undo or redo, and focus the document
@@ -161,7 +164,7 @@ export type HostCommand = (typeof HOST_COMMANDS)[number]
 /** the commands the app's own menu runs (hostCommands.ts) */
 export type MenuHostCommand = Exclude<HostCommand, 'fillWithAi'>
 export type HostToEditor =
-  | { type: 'vound:open'; name: string; bytes: ArrayBuffer; mode?: OpenMode }
+  | { type: 'vound:open'; name: string; bytes: ArrayBuffer; mode?: OpenMode; keepView?: boolean }
   | { type: 'vound:command'; command: HostCommand }
   | { type: 'vound:setZoom'; zoom: number }
   | { type: 'vound:markers'; markers: SlotMarker[] }
