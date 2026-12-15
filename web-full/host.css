@@ -49,6 +49,14 @@ html.vound-review .ribbon { display: none !important; }
 html.vound-review .ribbon-tabs { display: none !important; }
 html.vound-review .status-bar { display: none !important; }
 html.vound-review .paste-chip { display: none !important; }
+/* No note editing in review mode: the review lock refuses removing a note's reference from the text, so a deleted
+   note left the notes parts out of step with the text and the host refused every save after it. No edit or
+   delete button on a note, no double click on a footnote in the page gap. */
+html.vound-review .page-note-btn { display: none !important; }
+html.vound-review .page-gap-note { pointer-events: none !important; }
+/* Nor a comment change: word/comments.xml is another part the host refuses to see changed. The panel still opens
+   on a comment in the text, to read it. */
+html.vound-review :is(.comment-card-edit, .comment-card-del, .comment-thread-actions) { display: none !important; }
 @media screen { html.vound-review .editor-scroll { padding-top: var(--vound-review-top) !important; } }
 /* The page centred in the canvas with a gutter right of it for the field chip (reviewGutter.ts): a grid of
    three columns, the page in the middle. Both sides share the spare width; the right one never gets less

@@ -277,6 +277,64 @@ describe('footnotes / endnotes', () => {
   })
 })
 
+describe('notes nobody changed', () => {
+  // The app hands both note lists to every save once any note changed. Rebuilding a part
+  // from an unchanged list still changes its bytes (Word's \r\n after the XML declaration
+  // becomes \n), and a host that refuses changes outside the editable parts then refuses
+  // the whole save.
+  const ENDNOTES_XML =
+    XML_DECL +
+    '<w:endnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+    '<w:endnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:endnote>' +
+    '<w:endnote w:id="1"><w:p><w:r><w:endnoteRef/></w:r><w:r><w:t>Endnote</w:t></w:r></w:p></w:endnote>' +
+    '</w:endnotes>'
+
+  const buildBothNotesDocx = () =>
+    buildDocx({
+      bodyXml: FOOTNOTE_P,
+      extraRels:
+        FOOTNOTES_REL +
+        '<Relationship Id="rId41" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/endnotes" Target="endnotes.xml"/>',
+      extraParts: [
+        {
+          path: 'word/footnotes.xml',
+          xml: FOOTNOTES_XML,
+          contentType:
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml',
+        },
+        {
+          path: 'word/endnotes.xml',
+          xml: ENDNOTES_XML,
+          contentType:
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml',
+        },
+      ],
+    })
+
+  const partOf = async (bytes: Uint8Array, path: string) =>
+    (await JSZip.loadAsync(bytes)).file(path)!.async('string')
+
+  it('keeps the endnotes part byte for byte when only a footnote changed', async () => {
+    const doc = await parseDocx(await buildBothNotesDocx())
+    const out = await saveDocx(doc, originalOrder(doc), {
+      footnotes: [...doc.footnotes, { id: '3', text: 'Neue Fußnote' }],
+      endnotes: doc.endnotes,
+    })
+    expect(await partOf(out, 'word/endnotes.xml')).toBe(ENDNOTES_XML)
+    expect(await partOf(out, 'word/footnotes.xml')).toContain('Neue Fußnote')
+  })
+
+  it('keeps both parts byte for byte when the lists equal the opened notes', async () => {
+    const doc = await parseDocx(await buildBothNotesDocx())
+    const out = await saveDocx(doc, originalOrder(doc), {
+      footnotes: doc.footnotes.map((note) => ({ ...note })),
+      endnotes: doc.endnotes.map((note) => ({ ...note })),
+    })
+    expect(await partOf(out, 'word/footnotes.xml')).toBe(FOOTNOTES_XML)
+    expect(await partOf(out, 'word/endnotes.xml')).toBe(ENDNOTES_XML)
+  })
+})
+
 describe('index entries (XE)', () => {
   const XE_P =
     '<w:p><w:r><w:t>人工智能是研究热点</w:t></w:r>' +
