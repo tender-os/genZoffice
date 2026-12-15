@@ -128,6 +128,20 @@ describe('mountFieldChip', () => {
     expect(chip()!.querySelector<HTMLButtonElement>('.vound-chip-sign')!.dataset.label).toBe('Unterschreiben')
   })
 
+  it('puts the signature button on a row of its own, so a full row and it still fit the narrowest gutter', () => {
+    gutterRight = 900 + GUTTER_RESERVE_PX
+    const { v } = chipView([marker('unterschrift', 1, ['accept', 'reject', 'ask', 'format', 'sign'])])
+    hover(block(v, 'unterschrift'))
+
+    expect(shown()).toBe(true)
+    expect(chip()!.dataset.size).toBe('compact')
+    const rows = [...chip()!.querySelectorAll('.vound-chip-row')]
+    expect(rows.map((row) => [...row.querySelectorAll('button')].map((b) => b.dataset.action))).toEqual([
+      ['accept', 'reject', 'ask', 'format'],
+      ['sign'],
+    ])
+  })
+
   it('shows a remove button on a signed field, and posts unsign', () => {
     const { v, post } = chipView([marker('unterschrift', 1, ['accept', 'unsign'])])
     hover(block(v, 'unterschrift'))
