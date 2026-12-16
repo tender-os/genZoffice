@@ -54,6 +54,17 @@ function readMarker(value: unknown): SlotMarker | null {
 }
 
 /** The block a field write or caret placement names, with exactly the known fields. */
+const isSize = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0
+
+function readSignatureInsert(data: Record<string, unknown>): HostToEditor | null {
+  const { id, name, png, widthEmu, heightEmu } = data
+  const block = readBlock(data.block)
+  const valid =
+    block && typeof id === 'string' && typeof name === 'string' && name.trim() !== '' && png instanceof ArrayBuffer
+  if (!valid || !isSize(widthEmu) || !isSize(heightEmu)) return null
+  return { type: 'vound:insertSignature', id, block, name, png, widthEmu, heightEmu }
+}
+
 function readBlock(value: unknown): BlockRef | null {
   if (!isRecord(value)) return null
   const { paragraph, scope } = value
@@ -130,6 +141,7 @@ export function readHostMessage(data: unknown): HostToEditor | null {
   }
   if (data.type === 'vound:scrollTo' && typeof data.id === 'string') return { type: 'vound:scrollTo', id: data.id }
   if (data.type === 'vound:removeSignature' && typeof data.id === 'string') return { type: 'vound:removeSignature', id: data.id }
+  if (data.type === 'vound:insertSignature') return readSignatureInsert(data)
   if (data.type === 'vound:focus' && (typeof data.id === 'string' || data.id === null)) return { type: 'vound:focus', id: data.id }
   if (data.type === 'vound:setFieldValue' && data.replaces === 'gap') {
     const { requestId, value } = data

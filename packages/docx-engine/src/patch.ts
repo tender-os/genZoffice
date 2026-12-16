@@ -117,6 +117,7 @@ import {
   patchZoteroDocumentDataXml,
 } from './zotero-doc-props'
 import { applyPropertyChanges, type PropertyChanges } from './doc-properties'
+import { isNewSignatureDrawing, withNewSignaturePictures } from './newSignaturePicture'
 import { isVoundSignatureDrawing, withSignaturePlaces } from './repositionAnchoredPicture'
 
 /**
@@ -1617,8 +1618,11 @@ export async function saveDocx(
       // Vound fork: and VOUND's signature picture where the reviewer moved it (the text patch keeps drawings)
       const signatures = (fb.block.runs ?? [])
         .map((run) => run.image?.xml ?? '')
-        .filter(isVoundSignatureDrawing)
-      const surgical = aligned && (withSignaturePlaces(aligned, signatures) ?? aligned)
+        .filter((xml) => isVoundSignatureDrawing(xml) && !isNewSignatureDrawing(xml))
+      // Vound fork: and the one the reviewer signed with since the last save (newSignaturePicture.ts)
+      const surgical =
+        aligned &&
+        withNewSignaturePictures(withSignaturePlaces(aligned, signatures) ?? aligned, fb.block.runs ?? [])
       xml = surgical ?? generateParagraphXml(fb.block, genCtx)
       // Vound fork: a rebuild that would lose a form field or a control keeps the original paragraph
       if (originalPara && !keepsFormFields(originalPara, xml)) xml = originalPara

@@ -40,6 +40,15 @@
  *                                                                              blocks at once (signatureRemoval.ts), answered
  *                                                                              with vound:signatureRemoved; only to an editor
  *                                                                              whose vound:ready lists 'removeSignature'
+ *                  { type: 'vound:insertSignature', id, block: BlockRef, name, png: ArrayBuffer, widthEmu, heightEmu }
+ *                                                                              put VOUND's signature picture into the field at
+ *                                                                              once, in front of the signer's name in the block
+ *                                                                              (signatureInsert.ts): floating above the name's
+ *                                                                              line at the given size, as 10x's Word fill
+ *                                                                              places it. An undoable host write that reports
+ *                                                                              no field edit; the next save writes it. Answered
+ *                                                                              with vound:signatureInserted; only to an editor
+ *                                                                              whose vound:ready lists 'insertSignature'
  * Iframe → host:   { type: 'vound:ready', features? }                          the editor subscribed to open requests; features:
  *                                                                              what this editor does beyond the first protocol
  *                  { type: 'vound:saved', name: string, bytes: ArrayBuffer }   every save (⌘S, File › Save, 'save' command)
@@ -79,6 +88,9 @@
  *                                                                              editor (once per open)
  *                  { type: 'vound:signatureRemoved', id, removed: boolean }    the answer to vound:removeSignature: removed
  *                                                                              false when the field showed no signature picture
+ *                  { type: 'vound:signatureInserted', id, inserted: boolean }  the answer to vound:insertSignature: inserted
+ *                                                                              false when the name is not in the block once;
+ *                                                                              true also when the field already shows a picture
  *
  * Both sides check the sender. The editor accepts a message only when event.origin is its own origin
  * and event.source is window.parent (embedMessages.ts); the host should accept one only from the
@@ -86,7 +98,7 @@
  * host and editor have to be served from the same origin. Bytes travel as transferable ArrayBuffers.
  */
 /** what an editor does beyond the first protocol, listed on vound:ready so a host can tell */
-export const EDITOR_FEATURES = ['removeSignature'] as const
+export const EDITOR_FEATURES = ['removeSignature', 'insertSignature'] as const
 export type EditorFeature = (typeof EDITOR_FEATURES)[number]
 export type MarkerTone = 'proposed' | 'gap' | 'conditional' | 'refused' | 'accepted' | 'rejected' | 'otherParty'
 /** What a field's chip offers; the host sends the set per field. 'sign' signs a signature field, 'unsign' takes its
@@ -180,6 +192,7 @@ export type HostToEditor =
   | { type: 'vound:editScope'; scope: EditScope }
   | { type: 'vound:reveal'; requestId: string; text: string; pageHint?: number }
   | { type: 'vound:removeSignature'; id: string }
+  | { type: 'vound:insertSignature'; id: string; block: BlockRef; name: string; png: ArrayBuffer; widthEmu: number; heightEmu: number }
 export type EditorToHost =
   | { type: 'vound:ready'; features?: EditorFeature[] }
   | { type: 'vound:saved'; name: string; bytes: ArrayBuffer }
@@ -198,4 +211,5 @@ export type EditorToHost =
   | { type: 'vound:revealResult'; requestId: string; found: boolean }
   | { type: 'vound:opened' }
   | { type: 'vound:signatureRemoved'; id: string; removed: boolean }
+  | { type: 'vound:signatureInserted'; id: string; inserted: boolean }
 export const isEmbedded = (): boolean => window.parent !== window

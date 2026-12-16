@@ -24,6 +24,15 @@ describe('readHostMessage', () => {
     expect(readHostMessage({ type: 'vound:removeSignature' })).toBeNull()
   })
 
+  it('reads a signature to place: the field, its block, the name and the picture at its size', () => {
+    const png = new ArrayBuffer(4)
+    const insert = { id: 's9', block: { paragraph: 3, scope: 'cell' }, name: 'Max Mustermann', png, widthEmu: 1800000, heightEmu: 450000 }
+    expect(readHostMessage({ type: 'vound:insertSignature', ...insert })).toEqual({ type: 'vound:insertSignature', ...insert })
+    expect(readHostMessage({ type: 'vound:insertSignature', ...insert, png: 'not bytes' })).toBeNull()
+    expect(readHostMessage({ type: 'vound:insertSignature', ...insert, widthEmu: 0 })).toBeNull()
+    expect(readHostMessage({ type: 'vound:insertSignature', ...insert, name: '' })).toBeNull()
+  })
+
   it('reads vound:open that keeps the view, for a newer revision of the open document', () => {
     const bytes = new ArrayBuffer(4)
     expect(readHostMessage({ type: 'vound:open', name: 'a.docx', bytes, mode: 'review', keepView: true })).toEqual({ type: 'vound:open', name: 'a.docx', bytes, mode: 'review', keepView: true })

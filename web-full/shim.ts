@@ -34,6 +34,7 @@ import { applyFieldValue, placeCaret } from './fieldWrite'
 import { reopenField, settleField } from './fieldSettle'
 import { markersKey, markersOnSave, markersPlugin, scrollToMarker, setCurrent, setMarkers, resetMarkers } from './markersPlugin'
 import { enterReviewMode, leaveReviewMode } from './reviewMode'
+import { insertSignaturePicture } from './signatureInsert'
 import { removeSignaturePictures } from './signatureRemoval'
 import { reviewFitWidth, reviewFitZoom } from './reviewGutter'
 import { menuShows } from './reviewMenu'
@@ -251,6 +252,12 @@ export function installDesktopShim() {
         case 'vound:removeSignature': {
           const removed = hostEditor ? removeSignaturePictures(hostEditor.view, msg.id) : false
           toHost({ type: 'vound:signatureRemoved', id: msg.id, removed })
+          break
+        }
+        case 'vound:insertSignature': {
+          const { type: _type, id, ...insert } = msg
+          const inserted = hostEditor ? insertSignaturePicture(hostEditor.view, insert) : false
+          toHost({ type: 'vound:signatureInserted', id, inserted })
           break
         }
       }

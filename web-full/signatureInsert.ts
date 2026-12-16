@@ -1,0 +1,97 @@
+// The host's vound:insertSignature: VOUND's signature picture goes into the field at the press, in front of the
+// signer's name, as 10x's Word fill places it (convex-lib/docxSlotFill/core/slotSignaturePicture.ts): a floating
+// picture anchored to the name's first character, standing on the name's line at the size the host gives. The
+// reviewer sees it at once and can move it; the host's next save writes it into the file
+// (packages/docx-engine/src/newSignaturePicture.ts). Before, a server step placed it on the saved revision, and the
+// reviewer waited for that save and the server's render before the picture showed. One undoable step, written as
+// the host's, so it reports no field edit.
+import { isVoundSignatureDrawing, VOUND_SIGNATURE_NAME } from '@genoffice/docx-engine'
+import type { EditorView } from '@tiptap/pm/view'
+import { nextSignaturePictureToken } from '../apps/docs/src/renderer/editor/convert'
+import type { BlockRef } from './embed-protocol'
+import { fieldTextPlace, HOST_WRITE_META } from './fieldWrite'
+import { locateBlock } from './markers'
+
+export type SignatureInsert = {
+  block: BlockRef
+  /** the signer's name as the field shows it; the picture goes in front of its first character */
+  name: string
+  png: ArrayBuffer
+  widthEmu: number
+  heightEmu: number
+}
+
+const EMU_PER_PX = 9525
+/** pixels to two places, as the parser gives a picture's size */
+const pxOf = (emu: number) => Math.round((emu / EMU_PER_PX) * 100) / 100
+const NS = {
+  wp: 'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing',
+  a: 'http://schemas.openxmlformats.org/drawingml/2006/main',
+  pic: 'http://schemas.openxmlformats.org/drawingml/2006/picture',
+  r: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
+}
+
+/** The fill's drawing, with the picture's relationship and ids left to the save (resolveNewPictures). It declares
+ *  each namespace it uses, so it stands in a document whose root declares none of them. */
+const signatureDrawingXml = (token: string, cx: number, cy: number) =>
+  '<w:drawing>' +
+  `<wp:anchor xmlns:wp="${NS.wp}" distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="251659264" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1">` +
+  '<wp:simplePos x="0" y="0"/>' +
+  '<wp:positionH relativeFrom="character"><wp:posOffset>0</wp:posOffset></wp:positionH>' +
+  `<wp:positionV relativeFrom="line"><wp:posOffset>${-cy}</wp:posOffset></wp:positionV>` +
+  `<wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/>` +
+  `<wp:docPr id="${token}" name="${VOUND_SIGNATURE_NAME}" descr="Unterschrift"/>` +
+  `<wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="${NS.a}" noChangeAspect="1"/></wp:cNvGraphicFramePr>` +
+  `<a:graphic xmlns:a="${NS.a}"><a:graphicData uri="${NS.pic}">` +
+  `<pic:pic xmlns:pic="${NS.pic}"><pic:nvPicPr><pic:cNvPr id="${token}" name="${VOUND_SIGNATURE_NAME}"/><pic:cNvPicPr/></pic:nvPicPr>` +
+  `<pic:blipFill><a:blip xmlns:r="${NS.r}" r:embed="${token}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
+  `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>` +
+  '</a:graphicData></a:graphic></wp:anchor></w:drawing>'
+
+function pngDataUrl(png: ArrayBuffer) {
+  let binary = ''
+  for (const byte of new Uint8Array(png)) binary += String.fromCharCode(byte)
+  return `data:image/png;base64,${btoa(binary)}`
+}
+
+/** the attributes the parser gives the fill's signature picture (convert.ts runsToNodes) */
+function signatureAttrs(insert: SignatureInsert) {
+  const cx = Math.round(insert.widthEmu)
+  const cy = Math.round(insert.heightEmu)
+  return {
+    dataUrl: pngDataUrl(insert.png),
+    widthPx: pxOf(cx),
+    heightPx: pxOf(cy),
+    xml: signatureDrawingXml(nextSignaturePictureToken(), cx, cy),
+    wrap: 'front',
+    offsetXEmu: 0,
+    offsetYEmu: -cy,
+    relV: 'line',
+    relH: null,
+    wrapDistTopEmu: 0,
+    wrapDistBottomEmu: 0,
+    wrapDistLeftEmu: 0,
+    wrapDistRightEmu: 0,
+    rawRPr: '<w:rPr><w:noProof/></w:rPr>',
+  }
+}
+
+/** Puts the signature picture in front of the name in the block; false when the name is not found there once.
+ *  A block that already shows a signature picture keeps it, and true says the field is signed. */
+export function insertSignaturePicture(view: EditorView, insert: SignatureInsert): boolean {
+  const { doc } = view.state
+  const block = locateBlock(doc, insert.block)
+  if (!block) return false
+  let signed = false
+  block.node.descendants((node) => {
+    signed ||= node.type.name === 'docInlineImage' && isVoundSignatureDrawing(String(node.attrs.xml ?? ''))
+    return !signed
+  })
+  if (signed) return true
+  const place = fieldTextPlace(doc, { block: insert.block, previous: insert.name })
+  if ('refused' in place) return false
+  const picture = view.state.schema.nodes.docInlineImage.create(signatureAttrs(insert))
+  const at = place.kind === 'text' ? place.from : place.pos
+  view.dispatch(view.state.tr.insert(at, picture).setMeta(HOST_WRITE_META, true))
+  return true
+}

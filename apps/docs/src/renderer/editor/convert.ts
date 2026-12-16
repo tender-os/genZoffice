@@ -26,9 +26,11 @@ import {
   patchTextboxParas,
   generateTableModelXml,
   inlinePictureDrawingXml,
+  isNewSignatureDrawing,
   isVoundSignatureDrawing,
   repositionAnchoredPictureXml,
   VOUND_SIGNATURE_NAME,
+  withNewTableSignaturePictures,
   withSignaturePlaces,
   type AnchoredPicturePlace,
   resizeInlinePictureXml,
@@ -1469,6 +1471,9 @@ export function tableStructureSignature(table: PmNode): string {
 function inlineFormattingSignature(content: PmNode[] | undefined): string[] {
   const styles: string[] = []
   for (const node of content ?? []) {
+    // Vound fork: a signature picture the reviewer signed with since the last save is added in place
+    // (patchSignaturePictures), which keeps the table's fields
+    if (node.type === 'docInlineImage' && isNewSignatureDrawing(String(node.attrs?.xml ?? ''))) continue
     // the schema re-sorts marks by rank on load, so the parse-side order must not count
     // a picture adds no text, so one placed next to another must count on its
     // own, and a resized one must regenerate the cell (its drawing carries the
@@ -3684,6 +3689,18 @@ let newPictureSeq = 0
 // the same node is converted more than once per save (signatures, text, save)
 let newPictureTokenOf = new WeakMap<PmNode, string>()
 
+/** Vound fork: the placeholder of a signature picture the review editor placed itself, which the save turns into
+ *  the picture's relationship and drawing ids (SaveOptions.newPictures). It is made at the press, before any save,
+ *  so it is numbered apart from the placeholders each save numbers from 1 again. */
+const SIGNATURE_TOKEN_BASE = 1_000_000_000
+let signatureTokenSeq = 0
+export const nextSignaturePictureToken = () => `${NEW_PICTURE_TOKEN_PREFIX}${SIGNATURE_TOKEN_BASE + ++signatureTokenSeq}`
+
+/** Vound fork: the signature picture the review editor placed itself carries its drawing with a placeholder; its
+ *  bytes go to the save under that placeholder (web-full/signatureInsert.ts) */
+const newSignatureToken = (xml: string) =>
+  isVoundSignatureDrawing(xml) ? new RegExp(`r:embed="(${NEW_PICTURE_TOKEN_PREFIX}[0-9]+)"`).exec(xml)?.[1] : undefined
+
 function newPictureBytes(dataUrl: string): { base64: string; mime: NewImage['mime'] } | null {
   const m = /^data:(image\/(?:png|jpeg|gif));base64,(.+)$/s.exec(dataUrl)
   return m ? { base64: m[2], mime: m[1] as NewImage['mime'] } : null
@@ -3781,6 +3798,9 @@ export function inlineToRuns(content: PmNode[]): Run[] {
       let xml = String(node.attrs?.xml ?? '') || (rule ? '' : newPictureXml(node))
       if (xml && !rule && w > 0 && h > 0) xml = resizeInlinePictureXml(xml, w, h)
       if (isVoundSignatureDrawing(xml)) xml = signaturePictureXml(xml, node)
+      const signatureToken = newSignatureToken(xml)
+      const signatureBytes = signatureToken ? newPictureBytes(dataUrl) : null
+      if (signatureToken && signatureBytes) newPictures.set(signatureToken, signatureBytes)
       if ((dataUrl || rule) && xml) {
         runs.push({
           ...atomBase(node),
@@ -3845,14 +3865,18 @@ function signaturePictureXml(xml: string, node: PmNode): string {
  *  once in the XML. */
 function patchSignaturePictures(tableXml: string, table: PmNode): string | null {
   const moved: string[] = []
+  const paragraphs: Run[][] = []
   const visit = (node: PmNode) => {
+    // Vound fork: a picture the reviewer signed with since the last save is added (newSignaturePicture.ts)
+    if (node.type === 'docParagraph' || node.type === 'docListItem') paragraphs.push(inlineToRuns(node.content ?? []))
     node.content?.forEach(visit)
     const xml = String(node.attrs?.xml ?? '')
-    if (node.type !== 'docInlineImage' || !isVoundSignatureDrawing(xml)) return
+    if (node.type !== 'docInlineImage' || !isVoundSignatureDrawing(xml) || isNewSignatureDrawing(xml)) return
     const placed = signaturePictureXml(xml, node)
     if (placed !== xml) moved.push(placed)
   }
   visit(table)
+  tableXml = withNewTableSignaturePictures(tableXml, paragraphs)
   return moved.length === 0 ? tableXml : withSignaturePlaces(tableXml, moved)
 }
 
