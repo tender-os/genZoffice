@@ -111,3 +111,37 @@ describe('the signature picture under the drawn footnotes', () => {
     expect(editor.state.doc.nodeAt(pos)?.attrs.offsetXEmu).toBe(0)
   })
 })
+
+describe('the signature picture over a block the page lays out on its own', () => {
+  // In a document whose sections differ in width or margins every block is moved into place with a transform, so a
+  // later block paints over a picture dropped on it, and takes the press (styles.css .doc-col-block)
+  const withLaidOutBlocks = async () => {
+    const { editor, pos } = await pictureUnderFootnotes()
+    document.querySelector('.page-notes')!.remove()
+    // the class sits on the editor's mount: ProseMirror redraws a paragraph changed from outside
+    const own = editor.view.dom.parentElement!
+    own.className = 'doc-col-block'
+    const later = document.createElement('p')
+    later.className = 'doc-col-block'
+    own.after(later)
+    return { editor, pos, own, later }
+  }
+
+  it('takes a press on the later block over it', async () => {
+    const { editor, pos, later } = await withLaidOutBlocks()
+
+    press(later, 200, 505)
+    dragTo(230, 445)
+
+    expect(editor.state.doc.nodeAt(pos)?.attrs.offsetXEmu).toBe(30 * EMU_PER_PX)
+  })
+
+  it('takes a press on itself once', async () => {
+    const { editor, pos, own } = await withLaidOutBlocks()
+
+    press(own.querySelector('.vound-signature > img')!, 200, 505)
+    dragTo(230, 445)
+
+    expect(editor.state.doc.nodeAt(pos)?.attrs.offsetXEmu).toBe(30 * EMU_PER_PX)
+  })
+})

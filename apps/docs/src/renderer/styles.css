@@ -2120,6 +2120,12 @@ html.genoffice-popover-open .ribbon-tabs {
   overflow: clip;
 }
 
+/* Word cuts only the row's text: a floating picture anchored in the row is drawn
+   whole. VOUND's signature picture stands above the name, so past the row */
+.cell-clip:has(.doc-inline-img-anchor--run) {
+  overflow: visible;
+}
+
 /* w:textDirection cells: Word sizes the row from the horizontal cells / trHeight and
    wraps the rotated text into the resulting cell height. Out of flow, the vertical
    line no longer stretches the row group; padding:inherit keeps the cell insets. */

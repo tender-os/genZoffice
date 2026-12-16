@@ -215,9 +215,10 @@ function preview(elements: HTMLElement[], start: SignaturePlace, place: Signatur
   }
 }
 
-/** the blocks the page draws over the body: the last page's footnotes, the footnotes in a page gap, the header
- *  and the footer. Each paints after the page, so over a picture dropped under it, and takes the press */
-const DRAWN_OVER_BODY = '.page-notes, .page-gap-notes, .page-hf, .page-gap-hf'
+/** the blocks that can paint over the picture and take its press: the last page's footnotes, the footnotes in a
+ *  page gap, the header and the footer, which the page draws after the body, and a body block the page moves into
+ *  place with a transform (.doc-col-block), over a picture dropped on it from an earlier block */
+const DRAWN_OVER_PICTURE = '.page-notes, .page-gap-notes, .page-hf, .page-gap-hf, .doc-col-block'
 
 const covers = (element: Element, x: number, y: number) => {
   const box = element.getBoundingClientRect()
@@ -241,13 +242,14 @@ function signaturePartAt(view: EditorView, x: number, y: number) {
   return null
 }
 
-/** Passes a press on a block drawn over the body to the signature picture under it; a press beside the picture
- *  stays with the block */
+/** Passes a press on a block drawn over the signature picture to the picture; a press beside the picture stays
+ *  with the block */
 function reachUnderDrawnBlocks(view: EditorView) {
   const onPress = (event: MouseEvent) => {
     const target = event.target
-    if (event.button !== 0 || !(target instanceof Element) || !target.closest(DRAWN_OVER_BODY))
-      return
+    if (event.button !== 0 || !(target instanceof Element)) return
+    // the picture's own press, passed on or not, is already where it belongs
+    if (target.closest('.vound-signature') || !target.closest(DRAWN_OVER_PICTURE)) return
     const part = signaturePartAt(view, event.clientX, event.clientY)
     if (!part) return
     event.preventDefault()
