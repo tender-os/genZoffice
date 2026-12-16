@@ -1473,7 +1473,8 @@ function inlineFormattingSignature(content: PmNode[] | undefined): string[] {
   for (const node of content ?? []) {
     // Vound fork: a signature picture the reviewer signed with since the last save is added in place
     // (patchSignaturePictures), which keeps the table's fields
-    if (node.type === 'docInlineImage' && isNewSignatureDrawing(String(node.attrs?.xml ?? ''))) continue
+    if (node.type === 'docInlineImage' && isNewSignatureDrawing(String(node.attrs?.xml ?? '')))
+      continue
     // the schema re-sorts marks by rank on load, so the parse-side order must not count
     // a picture adds no text, so one placed next to another must count on its
     // own, and a resized one must regenerate the cell (its drawing carries the
@@ -1540,7 +1541,8 @@ function pairedCellSignatures(signature: string, other: string) {
  *  a cell that also holds a nested table or text boxes, nor a picture's size, which lives in the drawing. */
 function cellNeedsRegeneration(before: unknown[][], after: unknown[][]) {
   const onlyParagraphs = [...before, ...after].every((paragraph) => paragraph[3] !== null)
-  if (before.length !== after.length) return paragraphsAddedOrRemovedNeedRegeneration(before, after, onlyParagraphs)
+  if (before.length !== after.length)
+    return paragraphsAddedOrRemovedNeedRegeneration(before, after, onlyParagraphs)
   return before.some((paragraphBefore, i) => {
     const [formatBefore, listBefore, inlineBefore, textBefore, pictureBefore] = paragraphBefore
     const [formatAfter, listAfter, inlineAfter, textAfter, pictureAfter] = after[i]
@@ -1554,7 +1556,11 @@ function cellNeedsRegeneration(before: unknown[][], after: unknown[][]) {
 /** Vound fork: a cell whose paragraphs were added or removed (Enter, a paste, a deletion) is written by the cell
  *  patch, which keeps its fields and content controls, as long as it holds paragraphs only, no pictures, and
  *  every paragraph has the format and list of one it continues; otherwise the table is regenerated */
-function paragraphsAddedOrRemovedNeedRegeneration(before: unknown[][], after: unknown[][], onlyParagraphs: boolean) {
+function paragraphsAddedOrRemovedNeedRegeneration(
+  before: unknown[][],
+  after: unknown[][],
+  onlyParagraphs: boolean,
+) {
   const formatOf = (paragraph: unknown[]) => JSON.stringify([paragraph[0], paragraph[1]])
   const formats = new Set(before.map(formatOf))
   const pictures = [...before, ...after].some((paragraph) => !!paragraph[4])
@@ -1994,7 +2000,11 @@ function runMarks(run: Run): PmMark[] {
   if (run.formText !== undefined)
     marks.push({
       type: 'formTextField',
-      attrs: { index: run.formText, settled: run.formTextSettled ? '' : null, emptiedDefault: null },
+      attrs: {
+        index: run.formText,
+        settled: run.formTextSettled ? '' : null,
+        emptiedDefault: null,
+      },
     })
   if (run.commentIds?.length)
     marks.push({ type: 'comment', attrs: { ids: run.commentIds.join(' ') } })
@@ -2153,7 +2163,7 @@ export interface SavePlan {
   deletedCount: number
   totalOriginal: number
   /** cell pictures inserted by the editor, for SaveOptions.newPictures */
-  newPictures: Record<string, { base64: string; mime: NewImage['mime'] }>
+  newPictures: Record<string, { base64: string; mime: NewImage['mime']; signature?: true }>
 }
 
 const ZOTERO_FIELD_INSTR_RE = /^\s*(?:ADDIN\s+)?(?:ZOTERO_|CSL_)/i
@@ -3226,7 +3236,10 @@ function tableTextsPatchFromModel(
 }
 
 /** the position in the original cell of the paragraph with this source index */
-function originalParaIndex(cell: TableCell, sourceParaIndex: number | undefined): number | undefined {
+function originalParaIndex(
+  cell: TableCell,
+  sourceParaIndex: number | undefined,
+): number | undefined {
   if (sourceParaIndex === undefined) return undefined
   const index = cell.richParas?.findIndex((p) => p.sourceParaIndex === sourceParaIndex) ?? -1
   return index === -1 ? undefined : index
@@ -3684,7 +3697,7 @@ function nodeBookmarks(
 }
 
 /** pictures the editor placed in cells this save: placeholder token -> bytes (see SaveOptions.newPictures) */
-const newPictures = new Map<string, { base64: string; mime: NewImage['mime'] }>()
+const newPictures = new Map<string, { base64: string; mime: NewImage['mime']; signature?: true }>()
 let newPictureSeq = 0
 // the same node is converted more than once per save (signatures, text, save)
 let newPictureTokenOf = new WeakMap<PmNode, string>()
@@ -3694,12 +3707,15 @@ let newPictureTokenOf = new WeakMap<PmNode, string>()
  *  so it is numbered apart from the placeholders each save numbers from 1 again. */
 const SIGNATURE_TOKEN_BASE = 1_000_000_000
 let signatureTokenSeq = 0
-export const nextSignaturePictureToken = () => `${NEW_PICTURE_TOKEN_PREFIX}${SIGNATURE_TOKEN_BASE + ++signatureTokenSeq}`
+export const nextSignaturePictureToken = () =>
+  `${NEW_PICTURE_TOKEN_PREFIX}${SIGNATURE_TOKEN_BASE + ++signatureTokenSeq}`
 
 /** Vound fork: the signature picture the review editor placed itself carries its drawing with a placeholder; its
  *  bytes go to the save under that placeholder (web-full/signatureInsert.ts) */
 const newSignatureToken = (xml: string) =>
-  isVoundSignatureDrawing(xml) ? new RegExp(`r:embed="(${NEW_PICTURE_TOKEN_PREFIX}[0-9]+)"`).exec(xml)?.[1] : undefined
+  isVoundSignatureDrawing(xml)
+    ? new RegExp(`r:embed="(${NEW_PICTURE_TOKEN_PREFIX}[0-9]+)"`).exec(xml)?.[1]
+    : undefined
 
 function newPictureBytes(dataUrl: string): { base64: string; mime: NewImage['mime'] } | null {
   const m = /^data:(image\/(?:png|jpeg|gif));base64,(.+)$/s.exec(dataUrl)
@@ -3800,7 +3816,8 @@ export function inlineToRuns(content: PmNode[]): Run[] {
       if (isVoundSignatureDrawing(xml)) xml = signaturePictureXml(xml, node)
       const signatureToken = newSignatureToken(xml)
       const signatureBytes = signatureToken ? newPictureBytes(dataUrl) : null
-      if (signatureToken && signatureBytes) newPictures.set(signatureToken, signatureBytes)
+      if (signatureToken && signatureBytes)
+        newPictures.set(signatureToken, { ...signatureBytes, signature: true })
       if ((dataUrl || rule) && xml) {
         runs.push({
           ...atomBase(node),
@@ -3868,10 +3885,16 @@ function patchSignaturePictures(tableXml: string, table: PmNode): string | null 
   const paragraphs: Run[][] = []
   const visit = (node: PmNode) => {
     // Vound fork: a picture the reviewer signed with since the last save is added (newSignaturePicture.ts)
-    if (node.type === 'docParagraph' || node.type === 'docListItem') paragraphs.push(inlineToRuns(node.content ?? []))
+    if (node.type === 'docParagraph' || node.type === 'docListItem')
+      paragraphs.push(inlineToRuns(node.content ?? []))
     node.content?.forEach(visit)
     const xml = String(node.attrs?.xml ?? '')
-    if (node.type !== 'docInlineImage' || !isVoundSignatureDrawing(xml) || isNewSignatureDrawing(xml)) return
+    if (
+      node.type !== 'docInlineImage' ||
+      !isVoundSignatureDrawing(xml) ||
+      isNewSignatureDrawing(xml)
+    )
+      return
     const placed = signaturePictureXml(xml, node)
     if (placed !== xml) moved.push(placed)
   }
