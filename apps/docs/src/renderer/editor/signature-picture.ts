@@ -11,9 +11,15 @@
 // start; this one is drawn from its own run, so the editor shows it where the saved file puts it. A frame laid
 // over it carries the selection outline and the four corner handles; it is placed from the picture's measured
 // box whenever the picture is selected or changes.
+//
+// The picture's element stays inside its table cell wherever it is drawn. The table's column grip takes any pointer
+// on the cell's element past the cell's side for the cell's edge, and its row grip any press near a row's bottom
+// border, so this plugin runs ahead of both (SignaturePictureGrip): a pointer on the picture is the picture's.
 import { isVoundSignatureDrawing } from '@genoffice/docx-engine'
+import { Extension } from '@tiptap/core'
 import { Mark, type Node as PmNode } from '@tiptap/pm/model'
 import { NodeSelection, Plugin, type Transaction } from '@tiptap/pm/state'
+import { columnResizingPluginKey } from '@tiptap/pm/tables'
 import { AttrStep, ReplaceStep, type Step } from '@tiptap/pm/transform'
 import type { EditorView, NodeView } from '@tiptap/pm/view'
 
@@ -272,12 +278,30 @@ function reachUnderDrawnBlocks(view: EditorView) {
   return { destroy: () => doc.removeEventListener('mousedown', onPress, true) }
 }
 
+/** lets go of the table's column grip, which the pointer armed at a cell's side */
+function dropColumnGrip(view: EditorView) {
+  const grip = columnResizingPluginKey.getState(view.state)
+  if (grip && grip.activeHandle > -1 && !grip.dragging) {
+    view.dispatch(view.state.tr.setMeta(columnResizingPluginKey, { setHandle: -1 }))
+  }
+}
+
 /** drag the signature picture to move it, or a corner handle to resize it; the release dispatches one step */
 export function signaturePicturePlugin(): Plugin {
+  // a press on the picture is moving or resizing it
+  let pressed = false
   return new Plugin({
     view: reachUnderDrawnBlocks,
     props: {
       handleDOMEvents: {
+        // the pointer on the picture, or dragging it, arms no table grip
+        mousemove: (view, event) => {
+          const target = event.target
+          const onPicture = target instanceof Element && !!target.closest('.vound-signature')
+          if (!pressed && !onPicture) return false
+          dropColumnGrip(view)
+          return true
+        },
         mousedown: (view, event) => {
           const target = event.target
           if (event.button !== 0 || !(target instanceof Element)) return false
@@ -313,6 +337,7 @@ export function signaturePicturePlugin(): Plugin {
             })
           const onMove = (e: MouseEvent) => preview([img, frame], start, placeAt(e))
           const onUp = (e: MouseEvent) => {
+            pressed = false
             window.removeEventListener('mousemove', onMove)
             window.removeEventListener('mouseup', onUp)
             ;[img, frame].forEach((element, i) => {
@@ -328,6 +353,7 @@ export function signaturePicturePlugin(): Plugin {
             // the picture stays selected (frame and handles) after the move
             view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, pos)))
           }
+          pressed = true
           window.addEventListener('mousemove', onMove)
           window.addEventListener('mouseup', onUp)
           return true
@@ -336,3 +362,10 @@ export function signaturePicturePlugin(): Plugin {
     },
   })
 }
+
+/** the signature picture's pointer handling, ahead of the table's grips (priority above the tables' default 100) */
+export const SignaturePictureGrip = Extension.create({
+  name: 'voundSignaturePictureGrip',
+  priority: 200,
+  addProseMirrorPlugins: () => [signaturePicturePlugin()],
+})
