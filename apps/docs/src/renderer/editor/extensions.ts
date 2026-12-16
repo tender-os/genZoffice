@@ -270,7 +270,7 @@ import {
 import {
   isDrawnFromItsRun,
   isVoundSignature,
-  signaturePicturePlugin,
+  SignaturePictureGrip,
   signaturePictureView,
 } from './signature-picture'
 export * from './marks'
@@ -1645,7 +1645,7 @@ export const DocInlineImage = Node.create({
     }
   },
   addProseMirrorPlugins() {
-    return [inlinePictureResizePlugin(), signaturePicturePlugin()]
+    return [inlinePictureResizePlugin()]
   },
 })
 
@@ -4673,7 +4673,9 @@ export const NativeTableSupport = Extension.create({
       tableColumnDrag(),
       tableRowDrag(),
       columnResizing({ View: null, cellMinWidth: 40, lastColumnResizable: true }),
-      new Plugin({ props: { handleTextInput: (view, _from, _to, text) => typeOverSelectedCells(view, text) } }),
+      new Plugin({
+        props: { handleTextInput: (view, _from, _to, text) => typeOverSelectedCells(view, text) },
+      }),
       tableEditing({ allowTableNodeSelection: true }),
       // Word never ends a body with a table: without a paragraph below it the
       // caret can never leave the table (public issue #266)
@@ -7601,6 +7603,7 @@ export const textboxSubExtensions = [
   // inline pictures inside textbox paragraphs (form checkboxes): without the
   // node the sub-editor drops them on load and the first commit loses them
   DocInlineImage,
+  SignaturePictureGrip,
   BoldMark,
   ItalicMark,
   UnderlineMark,
@@ -7687,6 +7690,7 @@ export const editorExtensions = [
   DocXeMark,
   DocRuby,
   DocInlineImage,
+  SignaturePictureGrip,
   DocInlineMath,
   DocParagraph,
   DocHeading,
