@@ -9,7 +9,8 @@ import { withSignatureRunAt } from '../src/newSignaturePicture'
  */
 describe('withSignatureRunAt', () => {
   const PICTURE = '<w:r><w:drawing>PICTURE</w:drawing></w:r>'
-  const text = (value: string, rPr = '') => `<w:r>${rPr}<w:t xml:space="preserve">${value}</w:t></w:r>`
+  const text = (value: string, rPr = '') =>
+    `<w:r>${rPr}<w:t xml:space="preserve">${value}</w:t></w:r>`
   const formText = (result: string) =>
     '<w:r><w:fldChar w:fldCharType="begin"><w:ffData><w:textInput/></w:ffData></w:fldChar></w:r>' +
     '<w:r><w:instrText xml:space="preserve"> FORMTEXT </w:instrText></w:r>' +
@@ -33,29 +34,54 @@ describe('withSignatureRunAt', () => {
     )
   })
 
+  it('splits a run whose name starts its own w:t after the label and a tab, so the picture stays on the name', () => {
+    const xml =
+      '<w:p><w:r><w:t>Unterschrift:</w:t><w:tab/><w:t xml:space="preserve">Max Mustermann</w:t></w:r></w:p>'
+
+    expect(withSignatureRunAt(xml, PICTURE, 13)).toBe(
+      `<w:p><w:r><w:t>Unterschrift:</w:t><w:tab/></w:r>${PICTURE}${text('Max Mustermann')}</w:p>`,
+    )
+  })
+
+  it('splits a run that holds a tab before the name, keeping its properties on both halves', () => {
+    const bold = '<w:rPr><w:b/></w:rPr>'
+
+    expect(
+      withSignatureRunAt(`<w:p><w:r>${bold}<w:tab/><w:t>Max</w:t></w:r></w:p>`, PICTURE, 0),
+    ).toBe(`<w:p><w:r>${bold}<w:tab/></w:r>${PICTURE}<w:r>${bold}<w:t>Max</w:t></w:r></w:p>`)
+  })
+
   it('counts an escaped character as one', () => {
     const xml = `<w:p>${text('A &amp; B: Max')}</w:p>`
 
-    expect(withSignatureRunAt(xml, PICTURE, 7)).toBe(`<w:p>${text('A &amp; B: ')}${PICTURE}${text('Max')}</w:p>`)
+    expect(withSignatureRunAt(xml, PICTURE, 7)).toBe(
+      `<w:p>${text('A &amp; B: ')}${PICTURE}${text('Max')}</w:p>`,
+    )
   })
 
   it("goes in front of a legacy text field that holds the name, not into the field's result", () => {
     const xml = `<w:p>${text('Name: ')}${formText(text('Max Mustermann'))}</w:p>`
 
-    expect(withSignatureRunAt(xml, PICTURE, 6)).toBe(`<w:p>${text('Name: ')}${PICTURE}${formText(text('Max Mustermann'))}</w:p>`)
+    expect(withSignatureRunAt(xml, PICTURE, 6)).toBe(
+      `<w:p>${text('Name: ')}${PICTURE}${formText(text('Max Mustermann'))}</w:p>`,
+    )
   })
 
   it('goes in front of a content control that holds the name', () => {
     const control = `<w:sdt><w:sdtPr><w:id w:val="3"/></w:sdtPr><w:sdtContent>${text('Max Mustermann')}</w:sdtContent></w:sdt>`
     const xml = `<w:p>${text('Name: ')}${control}</w:p>`
 
-    expect(withSignatureRunAt(xml, PICTURE, 6)).toBe(`<w:p>${text('Name: ')}${PICTURE}${control}</w:p>`)
+    expect(withSignatureRunAt(xml, PICTURE, 6)).toBe(
+      `<w:p>${text('Name: ')}${PICTURE}${control}</w:p>`,
+    )
   })
 
   it('keeps a field that ended before the name out of it', () => {
     const xml = `<w:p>${formText(text('1'))}${text('Max')}</w:p>`
 
-    expect(withSignatureRunAt(xml, PICTURE, 1)).toBe(`<w:p>${formText(text('1'))}${PICTURE}${text('Max')}</w:p>`)
+    expect(withSignatureRunAt(xml, PICTURE, 1)).toBe(
+      `<w:p>${formText(text('1'))}${PICTURE}${text('Max')}</w:p>`,
+    )
   })
 
   it('finds no place past the end of the text', () => {

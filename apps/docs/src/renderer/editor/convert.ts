@@ -1516,7 +1516,13 @@ export function tableFormattingSignature(table: PmNode): string {
           paragraph.type === 'docParagraph' || paragraph.type === 'docListItem'
             ? paragraphText(paragraph)
             : null,
-          (paragraph.content ?? []).some((node) => node.type === 'docInlineImage'),
+          // Vound fork: not the signature picture signed with since the last save, which the table's patch adds
+          // (patchSignaturePictures): a table whose regeneration would lose its fields is kept without it
+          (paragraph.content ?? []).some(
+            (node) =>
+              node.type === 'docInlineImage' &&
+              !isNewSignatureDrawing(String(node.attrs?.xml ?? '')),
+          ),
         ]),
       ),
     ),

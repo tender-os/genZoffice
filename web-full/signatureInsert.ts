@@ -6,6 +6,7 @@
 // reviewer waited for that save and the server's render before the picture showed. One undoable step, written as
 // the host's, so it reports no field edit.
 import { isVoundSignatureDrawing, VOUND_SIGNATURE_NAME } from '@genoffice/docx-engine'
+import type { Node as PmNode } from '@tiptap/pm/model'
 import type { EditorView } from '@tiptap/pm/view'
 import { nextSignaturePictureToken } from '../apps/docs/src/renderer/editor/convert'
 import type { BlockRef } from './embed-protocol'
@@ -76,6 +77,25 @@ function signatureAttrs(insert: SignatureInsert) {
   }
 }
 
+/** the marks of a legacy field's text, inside which Word drops a picture */
+const FIELD_MARKS = new Set(['formTextField', 'instrField'])
+
+/** `at`, or the start of the legacy field whose text runs across it: the save writes the picture in front of such a
+ *  field (packages/docx-engine/src/newSignaturePicture.ts), so the editor shows it there from the start */
+function outsideField(doc: PmNode, at: number) {
+  const $at = doc.resolve(at)
+  const field = $at.nodeAfter?.marks.find((mark) => FIELD_MARKS.has(mark.type.name))
+  if (!field || !$at.nodeBefore || !field.isInSet($at.nodeBefore.marks)) return at
+  let start = at - $at.textOffset
+  for (
+    let index = $at.index() - 1;
+    index >= 0 && field.isInSet($at.parent.child(index).marks);
+    index--
+  )
+    start -= $at.parent.child(index).nodeSize
+  return start
+}
+
 /** Puts the signature picture in front of the name in the block; false when the name is not found there once.
  *  A block that already shows a signature picture keeps it, and true says the field is signed. */
 export function insertSignaturePicture(view: EditorView, insert: SignatureInsert): boolean {
@@ -84,14 +104,15 @@ export function insertSignaturePicture(view: EditorView, insert: SignatureInsert
   if (!block) return false
   let signed = false
   block.node.descendants((node) => {
-    signed ||= node.type.name === 'docInlineImage' && isVoundSignatureDrawing(String(node.attrs.xml ?? ''))
+    signed ||=
+      node.type.name === 'docInlineImage' && isVoundSignatureDrawing(String(node.attrs.xml ?? ''))
     return !signed
   })
   if (signed) return true
   const place = fieldTextPlace(doc, { block: insert.block, previous: insert.name })
   if ('refused' in place) return false
   const picture = view.state.schema.nodes.docInlineImage.create(signatureAttrs(insert))
-  const at = place.kind === 'text' ? place.from : place.pos
+  const at = place.kind === 'text' ? outsideField(doc, place.from) : place.pos
   view.dispatch(view.state.tr.insert(at, picture).setMeta(HOST_WRITE_META, true))
   return true
 }
