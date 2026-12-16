@@ -117,6 +117,7 @@ import {
   patchZoteroDocumentDataXml,
 } from './zotero-doc-props'
 import { applyPropertyChanges, type PropertyChanges } from './doc-properties'
+import { isNewSignatureDrawing, withNewSignaturePictures } from './newSignaturePicture'
 import { isVoundSignatureDrawing, withSignaturePlaces } from './repositionAnchoredPicture'
 
 /**
@@ -405,7 +406,8 @@ export interface SaveOptions {
   pageCount?: number
   /** bytes of pictures the editor placed inside existing paragraphs (table cells),
    *  keyed by the placeholder token their drawing XML carries (NEW_PICTURE_TOKEN_PREFIX) */
-  newPictures?: Record<string, { base64: string; mime: NewImage['mime'] }>
+  /** `signature`: VOUND's signature picture, saved under the names 10x's Word fill gives it */
+  newPictures?: Record<string, { base64: string; mime: NewImage['mime']; signature?: true }>
   /** Zotero document preferences; written as Word-compatible 255-character custom-property chunks */
   zoteroDocumentData?: string
   /** replace the trailing w:sectPr with this XML before the field-level options below apply (headless editors that keep the sectPr itself) */
@@ -832,6 +834,33 @@ export async function saveDocx(
     }
     return mediaPath
   }
+  /** Vound fork: a signature picture the review editor placed lands under the names 10x's Word fill gives it
+   *  (signaturePictureParts.ts), word/media/vound-signature[-n].png and rIdVoundSignature[n], which 10x lets a
+   *  fields-only save add (manualRevisionGuard.ts). Returns the rId. */
+  const embedSignatureMedia = (image: { base64: string }): string => {
+    const free = (taken: (name: string) => boolean, name: (n: number) => string) => {
+      let n = 1
+      while (taken(name(n))) n++
+      return name(n)
+    }
+    const mediaPath = free(
+      (path) => !!zip.file(path) || newMedia.some((media) => media.path === path),
+      (n) => `word/media/vound-signature${n === 1 ? '' : `-${n}`}.png`,
+    )
+    const rId = free(
+      (id) => relsXml.includes(`Id="${id}"`) || newRels.some((rel) => rel.rId === id),
+      (n) => `rIdVoundSignature${n === 1 ? '' : n}`,
+    )
+    newMedia.push({ path: mediaPath, base64: image.base64 })
+    usedExtensions.add('png')
+    newRels.push({
+      rId,
+      type: IMAGE_REL_TYPE,
+      target: mediaPath.replace(/^word\//, ''),
+      external: false,
+    })
+    return rId
+  }
   /** Land image bytes as a media part + document relationship; returns the rId.
    *  Identical bytes reuse ONE media part (repeated logos / per-page backgrounds). */
   const embedImageMedia = (image: {
@@ -898,7 +927,10 @@ export async function saveDocx(
       (whole, attr: string, prefix: string | undefined, token: string) => {
         const picture = pictures[token]
         if (!picture) return whole
-        if (attr === 'r:embed') return `r:embed="${embedImageMedia(picture)}"`
+        if (attr === 'r:embed') {
+          const rId = picture.signature ? embedSignatureMedia(picture) : embedImageMedia(picture)
+          return `r:embed="${rId}"`
+        }
         return `${attr}="${prefix ?? ''}${docPrIdOf(token)}"`
       },
     )
@@ -1617,8 +1649,14 @@ export async function saveDocx(
       // Vound fork: and VOUND's signature picture where the reviewer moved it (the text patch keeps drawings)
       const signatures = (fb.block.runs ?? [])
         .map((run) => run.image?.xml ?? '')
-        .filter(isVoundSignatureDrawing)
-      const surgical = aligned && (withSignaturePlaces(aligned, signatures) ?? aligned)
+        .filter((xml) => isVoundSignatureDrawing(xml) && !isNewSignatureDrawing(xml))
+      // Vound fork: and the one the reviewer signed with since the last save (newSignaturePicture.ts)
+      const surgical =
+        aligned &&
+        withNewSignaturePictures(
+          withSignaturePlaces(aligned, signatures) ?? aligned,
+          fb.block.runs ?? [],
+        )
       xml = surgical ?? generateParagraphXml(fb.block, genCtx)
       // Vound fork: a rebuild that would lose a form field or a control keeps the original paragraph
       if (originalPara && !keepsFormFields(originalPara, xml)) xml = originalPara

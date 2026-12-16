@@ -17,6 +17,12 @@ export {
   withSignaturePlaces,
   type AnchoredPicturePlace,
 } from './repositionAnchoredPicture'
+export {
+  isNewSignatureDrawing,
+  withNewSignaturePictures,
+  withNewTableSignaturePictures,
+  withSignatureRunAt,
+} from './newSignaturePicture'
 export { sdtCheckboxGlyphs, sdtCheckboxIsChecked } from './checkbox-control'
 export {
   buildContentControlXml,
