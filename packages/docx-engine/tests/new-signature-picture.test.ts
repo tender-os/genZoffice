@@ -84,7 +84,18 @@ describe('withSignatureRunAt', () => {
     )
   })
 
-  it('finds no place past the end of the text', () => {
-    expect(withSignatureRunAt(`<w:p>${text('Max')}</w:p>`, PICTURE, 3)).toBeNull()
+  it('puts the run after the text when no text follows the offset', () => {
+    expect(withSignatureRunAt(`<w:p>${text('Max')}</w:p>`, PICTURE, 3)).toBe(
+      `<w:p>${text('Max')}${PICTURE}</w:p>`,
+    )
+  })
+
+  it('puts the run into an empty paragraph, after its properties', () => {
+    const pPr = '<w:pPr><w:jc w:val="left"/></w:pPr>'
+
+    expect(withSignatureRunAt(`<w:p>${pPr}</w:p>`, PICTURE, 0)).toBe(`<w:p>${pPr}${PICTURE}</w:p>`)
+    expect(withSignatureRunAt('<w:p w14:paraId="1A2B3C4D"/>', PICTURE, 0)).toBe(
+      `<w:p w14:paraId="1A2B3C4D">${PICTURE}</w:p>`,
+    )
   })
 })

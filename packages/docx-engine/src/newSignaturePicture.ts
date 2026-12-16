@@ -54,15 +54,18 @@ function enclosingStart(xml: string, at: number): number | null {
   return opened.length > 0 ? opened[0] : null
 }
 
+/** the paragraph XML with `runXml` after its content: an empty paragraph, or one whose text ends before the offset */
+const withRunAtEnd = (paraXml: string, runXml: string) =>
+  paraXml.endsWith('/>')
+    ? `${paraXml.slice(0, -2)}>${runXml}</w:p>`
+    : paraXml.slice(0, paraXml.lastIndexOf('</w:p>')) + runXml + '</w:p>'
+
 /**
  * The paragraph XML with `runXml` in front of the character at `textOffset` of its w:t text. A run that holds text
- * before that character is split in two, both halves keeping its properties. Null when the text is shorter.
+ * before that character is split in two, both halves keeping its properties. When the text ends before the offset,
+ * or the paragraph has none, the run goes after the paragraph's content.
  */
-export function withSignatureRunAt(
-  paraXml: string,
-  runXml: string,
-  textOffset: number,
-): string | null {
+export function withSignatureRunAt(paraXml: string, runXml: string, textOffset: number): string {
   let passed = 0
   for (const match of ownTexts(paraXml)) {
     const raw = match[1]
@@ -103,7 +106,7 @@ export function withSignatureRunAt(
       paraXml.slice(match.index + match[0].length)
     )
   }
-  return null
+  return withRunAtEnd(paraXml, runXml)
 }
 
 /** whether `xml` is a signature picture the review editor placed and no save has written yet */
@@ -120,7 +123,7 @@ const wtLength = (run: Run) => wtText(run).length
 
 /**
  * The patched field paragraph with each new signature picture of its runs in front of the text that follows it.
- * A picture whose place is not found stays out: the server places the requested signature on the saved revision.
+ * A picture whose text is not found goes after the paragraph's content, for the reviewer to move.
  */
 export function withNewSignaturePictures(paraXml: string, runs: ReadonlyArray<Run>): string {
   let out = paraXml
@@ -130,7 +133,7 @@ export function withNewSignaturePictures(paraXml: string, runs: ReadonlyArray<Ru
     const placeholder = isNewSignatureDrawing(xml) ? /r:embed="([^"]+)"/.exec(xml)?.[1] : undefined
     // a cell paragraph rewritten from its runs already holds the picture, under the same placeholder
     if (placeholder && !out.includes(`r:embed="${placeholder}"`))
-      out = withSignatureRunAt(out, `<w:r>${run.rawRPr ?? ''}${xml}</w:r>`, offset) ?? out
+      out = withSignatureRunAt(out, `<w:r>${run.rawRPr ?? ''}${xml}</w:r>`, offset)
     offset += wtLength(run)
   }
   return out

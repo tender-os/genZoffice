@@ -336,20 +336,74 @@ describe('a signature picture the editor places itself', () => {
     expect(pictureOf(editor)).toEqual(pictureOf(reopened.editor))
   })
 
-  it('places nothing where the name is not in the block', async () => {
-    const { editor } = await open(
-      await buildDocx({ bodyXml: `<w:p>${run('Erika Musterfrau')}</w:p>` }),
+  it.each([
+    [
+      'a line that holds another name',
+      `<w:p>${run('Erika Musterfrau')}</w:p>`,
+      'paragraph',
+      `<w:p>PICTURE${run('Erika Musterfrau')}</w:p>`,
+    ],
+    [
+      'a line whose legacy text field holds another value',
+      `<w:p>${run('Ort, Datum: ')}${formText(run('Stuttgart'))}</w:p>`,
+      'paragraph',
+      `<w:p>PICTURE${run('Ort, Datum: ')}`,
+    ],
+    [
+      'an empty table cell',
+      table(`<w:p>${run('Unterschrift Bieter')}</w:p>`, '<w:p/>'),
+      'cell',
+      '<w:p>PICTURE</w:p>',
+    ],
+    [
+      'a table cell whose line another field filled',
+      table(
+        `<w:p>${formText(run('Bieter'))}</w:p>`,
+        `<w:p>${run('Stuttgart________________')}</w:p>`,
+      ),
+      'cell',
+      `<w:p>PICTURE${run('Stuttgart________________')}</w:p>`,
+    ],
+  ] as const)(
+    'reaches the file at the start of %s when the name is not there, for the reviewer to move',
+    async (_, body, scope, expected) => {
+      const paragraph = scope === 'cell' ? 1 : 0
+      const { xml } = await signedOnce(body, { paragraph, scope }, 'Max Mustermann')
+
+      const [picture, ...others] = signatureRuns(xml)
+      expect(others).toEqual([])
+      expect(xml).toContain(expected.replace('PICTURE', picture))
+      expect(xml.split('FORMTEXT').length).toBe(body.split('FORMTEXT').length)
+    },
+  )
+
+  it('reaches the file once from an empty legacy text field signed without a line, outside the field', async () => {
+    const { xml } = await signedOnce(
+      `<w:p>${formText('')}</w:p>`,
+      { paragraph: 0, scope: 'paragraph' },
+      'Max Mustermann',
     )
+
+    const [picture, ...others] = signatureRuns(xml)
+    expect(others).toEqual([])
+    const begin = xml.indexOf('w:fldCharType="begin"')
+    const end = xml.indexOf('w:fldCharType="end"')
+    const at = xml.indexOf(picture)
+    expect(at < begin || at > end).toBe(true)
+    expect(xml.split('FORMTEXT').length - 1).toBe(1)
+  })
+
+  it('places nothing where the block is not found', async () => {
+    const { editor } = await open(await docx(`<w:p>${run('Max Mustermann')}</w:p>`))
 
     expect(
       insertSignaturePicture(editor.view, {
-        block: { paragraph: 0, scope: 'paragraph' },
+        block: { paragraph: 7, scope: 'paragraph' },
         name: 'Max Mustermann',
         png: PNG,
         ...SIZE,
       }),
     ).toBe(false)
-    expect(editor.state.doc.textContent).toBe('Erika Musterfrau')
   })
 
   it('adds no second picture to a field that shows one', async () => {

@@ -42,9 +42,10 @@
  *                                                                              whose vound:ready lists 'removeSignature'
  *                  { type: 'vound:insertSignature', id, block: BlockRef, name, png: ArrayBuffer, widthEmu, heightEmu }
  *                                                                              put VOUND's signature picture into the field at
- *                                                                              once, in front of the signer's name in the block
- *                                                                              (signatureInsert.ts): floating above the name's
- *                                                                              line at the given size, as 10x's Word fill
+ *                                                                              once, in front of the signer's name in the block,
+ *                                                                              or at the block's start when the name is not there
+ *                                                                              once (signatureInsert.ts): floating above the line
+ *                                                                              at the given size, as 10x's Word fill
  *                                                                              places it. An undoable host write that reports
  *                                                                              no field edit; the next save writes it. Answered
  *                                                                              with vound:signatureInserted; only to an editor
@@ -89,7 +90,7 @@
  *                  { type: 'vound:signatureRemoved', id, removed: boolean }    the answer to vound:removeSignature: removed
  *                                                                              false when the field showed no signature picture
  *                  { type: 'vound:signatureInserted', id, inserted: boolean }  the answer to vound:insertSignature: inserted
- *                                                                              false when the name is not in the block once;
+ *                                                                              false only when the block is not found;
  *                                                                              true also when the field already shows a picture
  *
  * Both sides check the sender. The editor accepts a message only when event.origin is its own origin
@@ -100,10 +101,21 @@
 /** what an editor does beyond the first protocol, listed on vound:ready so a host can tell */
 export const EDITOR_FEATURES = ['removeSignature', 'insertSignature'] as const
 export type EditorFeature = (typeof EDITOR_FEATURES)[number]
-export type MarkerTone = 'proposed' | 'gap' | 'conditional' | 'refused' | 'accepted' | 'rejected' | 'otherParty'
+export type MarkerTone =
+  'proposed' | 'gap' | 'conditional' | 'refused' | 'accepted' | 'rejected' | 'otherParty'
 /** What a field's chip offers; the host sends the set per field. 'sign' signs a signature field, 'unsign' takes its
  *  picture off again: neither makes the field's text typeable (markers.ts). */
-export const FIELD_ACTIONS = ['accept', 'reject', 'fill', 'ask', 'restore', 'blank', 'format', 'sign', 'unsign'] as const
+export const FIELD_ACTIONS = [
+  'accept',
+  'reject',
+  'fill',
+  'ask',
+  'restore',
+  'blank',
+  'format',
+  'sign',
+  'unsign',
+] as const
 export type FieldAction = (typeof FIELD_ACTIONS)[number]
 /** A highlight on one paragraph of the opened document, named by its source paragraph index: the
  *  paragraph's w:p among all w:p of the original document.xml. `cell` highlights the table cell
@@ -170,7 +182,15 @@ export type MarkerEntry = (typeof MARKER_ENTRIES)[number]
 /** why an edit was refused: it changed the words on a box's line, or text outside every field */
 export const REFUSAL_PLACES = ['boxLine', 'outsideFields'] as const
 export type RefusalPlace = (typeof REFUSAL_PLACES)[number]
-export const HOST_COMMANDS = ['save', 'fillWithAi', 'undo', 'redo', 'zoomIn', 'zoomOut', 'zoomFitWidth'] as const
+export const HOST_COMMANDS = [
+  'save',
+  'fillWithAi',
+  'undo',
+  'redo',
+  'zoomIn',
+  'zoomOut',
+  'zoomFitWidth',
+] as const
 /** what the host may ask the editor to do (vound:command) */
 export type HostCommand = (typeof HOST_COMMANDS)[number]
 /** the commands the app's own menu runs (hostCommands.ts) */
@@ -182,17 +202,54 @@ export type HostToEditor =
   | { type: 'vound:markers'; markers: SlotMarker[] }
   | { type: 'vound:scrollTo'; id: string }
   | { type: 'vound:focus'; id: string | null }
-  | { type: 'vound:setFieldValue'; requestId: string; block: BlockRef; previous: string; value: string; replaces?: 'wholeField' }
-  | { type: 'vound:setFieldValue'; requestId: string; block: BlockRef; value: string; replaces: 'gap'; gap: FieldGap }
-  | { type: 'vound:setFieldStyle'; requestId: string; block: BlockRef; previous: string; replaces?: 'wholeField'; formText?: number; style: FieldTextStyle }
-  | { type: 'vound:setFieldStyle'; requestId: string; block: BlockRef; replaces: 'gap'; gap: FieldGap; style: FieldTextStyle }
+  | {
+      type: 'vound:setFieldValue'
+      requestId: string
+      block: BlockRef
+      previous: string
+      value: string
+      replaces?: 'wholeField'
+    }
+  | {
+      type: 'vound:setFieldValue'
+      requestId: string
+      block: BlockRef
+      value: string
+      replaces: 'gap'
+      gap: FieldGap
+    }
+  | {
+      type: 'vound:setFieldStyle'
+      requestId: string
+      block: BlockRef
+      previous: string
+      replaces?: 'wholeField'
+      formText?: number
+      style: FieldTextStyle
+    }
+  | {
+      type: 'vound:setFieldStyle'
+      requestId: string
+      block: BlockRef
+      replaces: 'gap'
+      gap: FieldGap
+      style: FieldTextStyle
+    }
   | { type: 'vound:placeCaret'; block: BlockRef }
   | { type: 'vound:settleField'; block: BlockRef }
   | { type: 'vound:reopenField'; block: BlockRef }
   | { type: 'vound:editScope'; scope: EditScope }
   | { type: 'vound:reveal'; requestId: string; text: string; pageHint?: number }
   | { type: 'vound:removeSignature'; id: string }
-  | { type: 'vound:insertSignature'; id: string; block: BlockRef; name: string; png: ArrayBuffer; widthEmu: number; heightEmu: number }
+  | {
+      type: 'vound:insertSignature'
+      id: string
+      block: BlockRef
+      name: string
+      png: ArrayBuffer
+      widthEmu: number
+      heightEmu: number
+    }
 export type EditorToHost =
   | { type: 'vound:ready'; features?: EditorFeature[] }
   | { type: 'vound:saved'; name: string; bytes: ArrayBuffer }
@@ -202,8 +259,20 @@ export type EditorToHost =
   | { type: 'vound:blockEdited'; ids: string[]; texts: EditedText[] }
   | { type: 'vound:caretBlock'; ids: string[]; leftWith?: 'Tab' | 'other' }
   | { type: 'vound:fillWithAi'; ids: string[]; selected: string; paragraph: string }
-  | { type: 'vound:fieldValueResult'; requestId: string; ok: boolean; reason?: FieldValueRefusal; gap?: FieldGap }
-  | { type: 'vound:fieldStyleResult'; requestId: string; ok: boolean; reason?: FieldValueRefusal; style?: FieldShownStyle }
+  | {
+      type: 'vound:fieldValueResult'
+      requestId: string
+      ok: boolean
+      reason?: FieldValueRefusal
+      gap?: FieldGap
+    }
+  | {
+      type: 'vound:fieldStyleResult'
+      requestId: string
+      ok: boolean
+      reason?: FieldValueRefusal
+      style?: FieldShownStyle
+    }
   | { type: 'vound:editRefused'; where: RefusalPlace }
   | { type: 'vound:history'; canUndo: boolean; canRedo: boolean }
   | { type: 'vound:zoom'; zoom: number }
