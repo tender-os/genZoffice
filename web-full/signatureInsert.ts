@@ -3,8 +3,9 @@
 // picture anchored to the name's first character, standing on the name's line at the size the host gives. The
 // reviewer sees it at once and can move it; the host's next save writes it into the file
 // (packages/docx-engine/src/newSignaturePicture.ts). Before, a server step placed it on the saved revision, and the
-// reviewer waited for that save and the server's render before the picture showed. One undoable step, written as
-// the host's, so it reports no field edit.
+// reviewer waited for that save and the server's render before the picture showed. A field whose text does not hold
+// the name once (a line another field filled, an empty field signed without a line) gets the picture at its start:
+// the reviewer moves it where it belongs. One undoable step, written as the host's, so it reports no field edit.
 import { isVoundSignatureDrawing, VOUND_SIGNATURE_NAME } from '@genoffice/docx-engine'
 import type { Node as PmNode } from '@tiptap/pm/model'
 import type { EditorView } from '@tiptap/pm/view'
@@ -96,8 +97,27 @@ function outsideField(doc: PmNode, at: number) {
   return start
 }
 
-/** Puts the signature picture in front of the name in the block; false when the name is not found there once.
- *  A block that already shows a signature picture keeps it, and true says the field is signed. */
+/** where the block's first paragraph starts: the block itself, or a cell's first paragraph */
+function blockStart(block: { node: PmNode; pos: number }) {
+  if (block.node.isTextblock) return block.pos + 1
+  let start: number | null = null
+  block.node.descendants((node, pos) => {
+    if (start === null && node.isTextblock) start = block.pos + 1 + pos + 1
+    return start === null
+  })
+  return start
+}
+
+/** where the picture goes: in front of the name, or at the block's start when the name is not there once */
+function pictureAt(doc: PmNode, block: { node: PmNode; pos: number }, insert: SignatureInsert) {
+  const place = fieldTextPlace(doc, { block: insert.block, previous: insert.name })
+  if ('refused' in place) return blockStart(block)
+  return place.kind === 'text' ? outsideField(doc, place.from) : place.pos
+}
+
+/** Puts the signature picture in front of the name in the block, or at the block's start when the name is not there
+ *  once; false only when the block is not found. A block that already shows a signature picture keeps it, and true
+ *  says the field is signed. */
 export function insertSignaturePicture(view: EditorView, insert: SignatureInsert): boolean {
   const { doc } = view.state
   const block = locateBlock(doc, insert.block)
@@ -109,10 +129,9 @@ export function insertSignaturePicture(view: EditorView, insert: SignatureInsert
     return !signed
   })
   if (signed) return true
-  const place = fieldTextPlace(doc, { block: insert.block, previous: insert.name })
-  if ('refused' in place) return false
+  const at = pictureAt(doc, block, insert)
+  if (at === null) return false
   const picture = view.state.schema.nodes.docInlineImage.create(signatureAttrs(insert))
-  const at = place.kind === 'text' ? outsideField(doc, place.from) : place.pos
   view.dispatch(view.state.tr.insert(at, picture).setMeta(HOST_WRITE_META, true))
   return true
 }
