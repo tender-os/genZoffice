@@ -30,6 +30,7 @@ import {
   isVoundSignatureDrawing,
   repositionAnchoredPictureXml,
   signatureIdsOf,
+  withParagraphSignatures,
   withPicturePlaceholder,
   withTableSignatures,
   type CellSignatures,
@@ -2329,6 +2330,24 @@ function regeneratedTableXml(model: TableModel, original: Block) {
   return withEditorSignatures(withCellFormats(patched, model, original), model, original)
 }
 
+const withoutSignatures = (runs: Run[]) =>
+  runs.filter((run) => !isVoundSignatureDrawing(run.image?.xml ?? ''))
+
+/** Vound fork: whether VOUND's signatures are all that differs between a paragraph and the file */
+const differsOnlyBySignatures = (original: Block, generated: GeneratedBlock) =>
+  signatureOfBlock({ ...original, runs: withoutSignatures(original.runs ?? []) }) ===
+  signatureOfGenerated({ ...generated, runs: withoutSignatures(generated.runs) })
+
+/** Vound fork: the paragraph's own XML with VOUND's signatures as the editor shows them. Written anew, a line feed in
+ *  its text would become a space, which 10x reports as a changed wording. */
+function signedParagraphXml(original: Block, generated: GeneratedBlock): string {
+  const xml = original.originalXml ?? ''
+  const { openXml = '', closeXml = '' } = original.sdtShell ?? {}
+  const paragraph = xml.slice(openXml.length, xml.length - closeXml.length)
+  const shown = signatureIdsOf(original.runs ?? [])
+  return openXml + withParagraphSignatures(paragraph, generated.runs, shown) + closeXml
+}
+
 /** whether a signature's drawing and picture are the ones of another */
 const signatureKey = (xml: string, dataUrl: string) =>
   [
@@ -2887,6 +2906,11 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
       usedIndexes.add(idx!)
       mapAnchor(idx!)
       pushBlock({ kind: 'original', docxIndex: idx! })
+    } else if (original && !usedIndexes.has(idx!) && differsOnlyBySignatures(original, generated)) {
+      usedIndexes.add(idx!)
+      mapAnchor(idx!)
+      changedCount++
+      pushBlock({ kind: 'xml', xml: signedParagraphXml(original, generated), docxIndex: idx! })
     } else {
       changedCount++
       // an in-place edit consumes its original anchor: it is replaced, not

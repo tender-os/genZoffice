@@ -263,6 +263,39 @@ describe('a pasted signature is saved in the paragraph it was pasted in', () => 
   })
 })
 
+// The break: the save wrote the whole line anew, which turned a line feed in the buyer's text into a space (10x lists
+// that as a changed wording) and dropped a content control (10x refuses that save).
+describe('a line that differs from the file only by a signature', () => {
+  const control = (inner: string) =>
+    `<w:sdt><w:sdtPr><w:alias w:val="Bieter"/><w:tag w:val="bieter"/></w:sdtPr><w:sdtContent>${inner}</w:sdtContent></w:sdt>`
+  it.each([
+    ['a line feed in its text', p(run('Umsatz mindestens 1 Mio. betragen\n'))],
+    ['a content control in its text', p(run('Bieter: ') + control(run('Lena')) + run(' Ende'))],
+    ['a content control around it', control(p(run('Bieter: Lena')))],
+    [
+      'a bookmark and a tab',
+      p(`<w:bookmarkStart w:id="4" w:name="ort"/>${run('Ort:')}${TAB}<w:bookmarkEnd w:id="4"/>`),
+    ],
+  ])('keeps its own XML, with %s', async (_case, line) => {
+    const source = await buildDocx({ bodyXml: line + p(run('Fuss')), withImage: true })
+    const xmlOf = async (bytes: Uint8Array) =>
+      (await JSZip.loadAsync(bytes)).file('word/document.xml')!.async('string')
+    const doc = await open(source)
+    pasteAt(doc.view, 1)
+    const saved = await doc.save()
+    expect(await signaturesInFile(saved)).toBe(1)
+    const signatureRun =
+      /<w:r>(?:<w:rPr>(?:(?!<\/w:rPr>).)*<\/w:rPr>)?<w:drawing>.*?<\/w:drawing><\/w:r>/s
+    expect(saved.xml.replace(signatureRun, '')).toBe(await xmlOf(source))
+
+    const again = await open(saved.bytes)
+    expect(signaturesIn(again.view)).toHaveLength(1)
+    const [pos] = signaturesIn(again.view)
+    again.view.dispatch(again.view.state.tr.delete(pos, pos + 1))
+    expect((await again.save()).xml).toBe(await xmlOf(source))
+  })
+})
+
 describe('a line without text that holds a signature', () => {
   // The break: such a line opened as a plain picture, so its form field and the signature's handles were gone.
   it.each([

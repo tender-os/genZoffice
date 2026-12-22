@@ -21,6 +21,7 @@ export {
 export {
   isNewSignatureDrawing,
   signatureIdsOf,
+  withParagraphSignatures,
   withPicturePlaceholder,
   withTableSignatures,
   type CellSignatures,
