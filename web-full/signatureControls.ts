@@ -1,7 +1,8 @@
 // The signature controls in review mode that need no hover: every field waiting for its signature (its marker
 // offers 'sign') shows a labelled "Unterschreiben" tab just above the field, and the selected VOUND signature
 // picture shows a labelled "Entfernen" right on it, which takes the signature off its field (the marker's
-// 'unsign'). Reviewers did not find the chip's small pen and bin, which show only beside a hovered field, out in
+// 'unsign'), or takes a signature the reviewer pasted anywhere (signaturePaste.ts) right off the page. Reviewers did
+// not find the chip's small pen and bin, which show only beside a hovered field, out in
 // the margin. A press posts the same vound:fieldAction the chip posts; the host decides what it does.
 //
 // The controls live in a zero-height layer inside the page's scroll container, like the chip's, so they scroll
@@ -9,9 +10,12 @@
 // moved or selected picture, a layout pass) and after a resize; the layer sits outside the editor's DOM, so
 // placing them changes nothing the observer watches.
 import type { EditorView } from '@tiptap/pm/view'
+import { pastedSignaturePosAt } from '../apps/docs/src/renderer/editor/signature-picture'
 import type { EditorToHost, SlotMarker } from './embed-protocol'
 import { MARKER_CLASS } from './markers'
 import { markersKey } from './markersPlugin'
+import { signatureNames } from './signatureNames'
+import { removePastedSignature } from './signaturePaste'
 
 const PEN_LINE_SVG =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -36,29 +40,45 @@ function blockOf(view: EditorView, id: string) {
   return [...view.dom.querySelectorAll(`.${MARKER_CLASS}`)].find((block) => slotIdsOf(block).includes(id)) ?? null
 }
 
+const isPasted = (view: EditorView, picture: Element) => pastedSignaturePosAt(view, picture) !== null
+
 /** the field whose signature the selected picture is: the marker offering 'unsign' on the picture's block */
-function signedFieldOf(view: EditorView, picture: Element): SlotMarker | undefined {
+export function signedFieldOf(view: EditorView, picture: Element): SlotMarker | undefined {
   const block = picture.closest(`.${MARKER_CLASS}`)
-  if (!block) return undefined
+  if (!block || isPasted(view, picture)) return undefined
   const ids = slotIdsOf(block)
   return markersOf(view).find((marker) => ids.includes(marker.id) && marker.actions.includes('unsign'))
 }
 
-function controlButton(kind: 'sign' | 'unsign', marker: SlotMarker) {
+function labelledButton(kind: 'sign' | 'unsign', label: string) {
   const button = document.createElement('button')
   button.type = 'button'
   button.className = `vound-signature-control vound-signature-control-${kind}`
-  const label = marker.actionTitles?.[kind] ?? (kind === 'sign' ? 'Unterschreiben' : 'Entfernen')
   button.innerHTML = kind === 'sign' ? PEN_LINE_SVG : TRASH_SVG
   const text = document.createElement('span')
   text.textContent = label
   button.append(text)
+  return button
+}
+
+/** the remove of a signature the reviewer pasted: it names no field */
+function pastedRemoveButton() {
+  const button = labelledButton('unsign', signatureNames()?.remove ?? 'Entfernen')
+  button.dataset.key = PASTED_KEY
+  return button
+}
+
+function controlButton(kind: 'sign' | 'unsign', marker: SlotMarker) {
+  const label = marker.actionTitles?.[kind] ?? (kind === 'sign' ? 'Unterschreiben' : 'Entfernen')
+  const button = labelledButton(kind, label)
   button.setAttribute('aria-label', `${label}: ${marker.label}`)
   button.dataset.id = marker.id
   button.dataset.action = kind
   button.dataset.key = controlKey(kind, marker)
   return button
 }
+
+const PASTED_KEY = 'pasted'
 
 /** what a control shows: a control placed again for the same key keeps its element */
 const controlKey = (kind: 'sign' | 'unsign', marker: SlotMarker) =>
@@ -73,11 +93,13 @@ export function mountSignatureControls(view: EditorView, post: (msg: EditorToHos
 
   // A press across a redraw must land on the element it went down on: the first press after the page opened
   // focuses the editor, which changes the document's DOM and places the controls again before the release.
-  const kept = (kind: 'sign' | 'unsign', marker: SlotMarker) =>
+  const shown = (key: string) =>
     [...layer.children].find(
-      (child): child is HTMLButtonElement =>
-        child instanceof HTMLButtonElement && child.dataset.key === controlKey(kind, marker),
-    ) ?? controlButton(kind, marker)
+      (child): child is HTMLButtonElement => child instanceof HTMLButtonElement && child.dataset.key === key,
+    )
+  const kept = (kind: 'sign' | 'unsign', marker: SlotMarker) =>
+    shown(controlKey(kind, marker)) ?? controlButton(kind, marker)
+  const selectedPicture = () => view.dom.querySelector(`.${PICTURE_CLASS}.ProseMirror-selectednode img`)
 
   const place = () => {
     const container = scrollContainer(view)
@@ -95,11 +117,11 @@ export function mountSignatureControls(view: EditorView, post: (msg: EditorToHos
       tab.style.top = `${box.top - origin.top - GAP_PX}px`
       controls.push(tab)
     }
-    const picture = view.dom.querySelector(`.${PICTURE_CLASS}.ProseMirror-selectednode img`)
+    const picture = selectedPicture()
     const signed = picture ? signedFieldOf(view, picture) : undefined
-    if (picture && signed) {
+    if (picture && (signed || isPasted(view, picture))) {
       const box = picture.getBoundingClientRect()
-      const remove = kept('unsign', signed)
+      const remove = signed ? kept('unsign', signed) : (shown(PASTED_KEY) ?? pastedRemoveButton())
       remove.style.left = `${box.left - origin.left}px`
       remove.style.top = `${box.top - origin.top - GAP_PX}px`
       controls.push(remove)
@@ -123,6 +145,11 @@ export function mountSignatureControls(view: EditorView, post: (msg: EditorToHos
   const onClick = (event: MouseEvent) => {
     const button = event.target instanceof Element ? event.target.closest('button') : null
     if (!button) return
+    if (button.dataset.key === PASTED_KEY) {
+      const picture = selectedPicture()
+      if (picture) removePastedSignature(view, picture)
+      return
+    }
     // the markers may have changed since the controls were placed: post only what the field still offers
     const marker = markersOf(view).find((candidate) => candidate.id === button.dataset.id)
     const action = marker?.actions.find((candidate) => candidate === button.dataset.action)

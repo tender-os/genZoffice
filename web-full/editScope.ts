@@ -7,8 +7,8 @@
 // a line break, any other none, not even a line break. Nor is text moved into or out of a control: the save
 // would drop or double it, so the keystroke does nothing. Host writes, the app's own refreshes and a document
 // opening are not the reviewer's edits, and a document with no field markers has nothing to protect the
-// fields from, so it stays editable. VOUND's signature picture may be dragged and resized in either scope: an
-// edit that changes only its place and size touches no text (signature-picture.ts).
+// fields from, so it stays editable. VOUND's signature picture may be dragged, resized and deleted in either scope:
+// an edit of the pictures alone touches no text (signature-picture.ts).
 import type { Node as PmNode } from '@tiptap/pm/model'
 import {
   Plugin,
@@ -18,7 +18,7 @@ import {
   type Transaction,
 } from '@tiptap/pm/state'
 import type { Decoration, EditorView } from '@tiptap/pm/view'
-import { onlyMovesSignature } from '../apps/docs/src/renderer/editor/signature-picture'
+import { onlyChangesSignatures } from '../apps/docs/src/renderer/editor/signature-picture'
 import type { EditScope, EditorToHost, RefusalPlace } from './embed-protocol'
 import { blockControlKey } from './blockControl'
 import { opensWithBox } from './boxGap'
@@ -26,6 +26,7 @@ import { formTextFieldAt, labelsOf } from './formTextField'
 import { editedRanges, isUserEdit } from './fieldReporting'
 import { HOST_WRITE_META } from './fieldWrite'
 import { markersKey, replacedWholeDocument } from './markersPlugin'
+import { behindSignatures } from './signatureCaret'
 
 export const editScopeKey = new PluginKey('voundEditScope')
 
@@ -184,8 +185,8 @@ const enterAsLineBreak = (view: EditorView, event: KeyboardEvent) => {
   return true
 }
 
-/** Select-all takes only the field around the caret, past the box it opens with; outside a field, nothing while
- *  locked to the fields and the whole document otherwise */
+/** Select-all takes only the text of the field around the caret, past the box it opens with and the signature in
+ *  front of it; outside a field, nothing while locked to the fields and the whole document otherwise */
 function selectFieldOnly(view: EditorView, event: KeyboardEvent) {
   const selectAll =
     event.key.toLowerCase() === 'a' &&
@@ -195,7 +196,8 @@ function selectFieldOnly(view: EditorView, event: KeyboardEvent) {
   if (!selectAll) return false
   const blocks = fieldBlocks(view.state)
   if (blocks.length === 0) return false
-  const { from, to } = view.state.selection
+  const from = behindSignatures(view.state.doc, view.state.selection.from)
+  const to = Math.max(from, view.state.selection.to)
   const formText = formTextFieldAt(view.state.doc, from, to)
   if (formText) {
     const selection = TextSelection.create(view.state.doc, formText.from, formText.to)
@@ -206,7 +208,7 @@ function selectFieldOnly(view: EditorView, event: KeyboardEvent) {
   if (!field) return isLockedToFields()
   const { doc } = view.state
   const text = TextSelection.between(doc.resolve(field.from + 1), doc.resolve(field.to - 1))
-  const start = text.from + (opensWithBox(text.$from.parent) ? 1 : 0)
+  const start = behindSignatures(doc, text.from + (opensWithBox(text.$from.parent) ? 1 : 0))
   view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, start, text.to)))
   return true
 }
@@ -253,7 +255,7 @@ export const editScopePlugin = (post: (msg: EditorToHost) => void) =>
         post({ type: 'vound:editRefused', where: 'outsideFields' })
         return false
       }
-      if (!isUserEdit(tr) || onlyMovesSignature(tr)) return true
+      if (!isUserEdit(tr) || onlyChangesSignatures(tr)) return true
       if (breaksControl(tr)) return false
       const where = refusalOf(tr, state)
       if (where) post({ type: 'vound:editRefused', where })

@@ -17,7 +17,7 @@ import type { EditorToHost } from './embed-protocol'
 import { fieldActionKeys } from './fieldActionKeys'
 import { blockText, HOST_WRITE_META } from './fieldWrite'
 import { markersKey, replacedWholeDocument } from './markersPlugin'
-import { onlyMovesSignature } from '../apps/docs/src/renderer/editor/signature-picture'
+import { onlyChangesSignatures } from '../apps/docs/src/renderer/editor/signature-picture'
 
 export const fieldReportingKey = new PluginKey('voundFieldReporting')
 
@@ -124,7 +124,7 @@ export function fieldReportingPlugin(post: (msg: EditorToHost) => void) {
 
   const reportEdits = (trs: readonly Transaction[], oldState: EditorState, state: EditorState) => {
     // moving or resizing the signature picture changes no field's text
-    if (trs.every(onlyMovesSignature)) return
+    if (trs.every(onlyChangesSignatures)) return
     const { before, after } = editedRanges(trs)
     if (after.length === 0) return
     const ids = unique([...touchedIds(state, after), ...touchedIds(oldState, before)])

@@ -30,6 +30,9 @@ import {
 import { undoCaretKey, undoCaretPlugin } from './undoCaret'
 import { mountFieldChip } from './fieldChip'
 import { mountSignatureControls } from './signatureControls'
+import { pasteBesideSignature, signatureCaretKey, signatureCaretPlugin } from './signatureCaret'
+import { heldSpotsKey, heldSpotsPlugin } from './heldSpots'
+import { mountTouchHold } from './touchHold'
 import { fieldRingKey, fieldRingPlugin } from './fieldRing'
 import { pageListKey, pageListPlugin } from './pageList'
 import { fieldReportingKey, fieldReportingPlugin } from './fieldReporting'
@@ -42,7 +45,8 @@ export const reviewModeKey = new PluginKey('voundReviewMode')
 
 /** Plain text at the selection; insertText keeps the stored marks or those at the insertion point. */
 function insertPlainText(view: EditorView, text: string) {
-  if (text) view.dispatch(view.state.tr.insertText(text).scrollIntoView())
+  const { state } = view
+  if (text) view.dispatch(pasteBesideSignature(state, text) ?? state.tr.insertText(text).scrollIntoView())
   return true
 }
 
@@ -150,6 +154,7 @@ export function enterReviewMode(editor: Editor, post: (msg: EditorToHost) => voi
   window.addEventListener('keydown', blockShortcut, true)
   if (!reviewModeKey.get(editor.state)) editor.registerPlugin(createReviewModePlugin(editor.storage.listNumbering), first)
   if (!formTextKey.get(editor.state)) editor.registerPlugin(formTextPlugin, first)
+  if (!signatureCaretKey.get(editor.state)) editor.registerPlugin(signatureCaretPlugin, first)
   if (!filledFieldHighlightKey.get(editor.state)) editor.registerPlugin(filledFieldHighlightPlugin)
   if (!undoCaretKey.get(editor.state)) editor.registerPlugin(undoCaretPlugin)
   if (!fieldReportingKey.get(editor.state)) editor.registerPlugin(fieldReportingPlugin(post), first)
@@ -158,15 +163,18 @@ export function enterReviewMode(editor: Editor, post: (msg: EditorToHost) => voi
   if (!fieldRingKey.get(editor.state)) editor.registerPlugin(fieldRingPlugin)
   if (!placeholderSelectKey.get(editor.state)) editor.registerPlugin(placeholderSelectPlugin)
   if (!pageListKey.get(editor.state)) editor.registerPlugin(pageListPlugin(post))
+  if (!heldSpotsKey.get(editor.state)) editor.registerPlugin(heldSpotsPlugin())
   if (chip?.view === editor.view) return
   chip?.unmount()
   const unmountChip = mountFieldChip(editor.view, post)
   const unmountSignatureControls = mountSignatureControls(editor.view, post)
+  const unmountTouchHold = mountTouchHold(editor.view)
   chip = {
     view: editor.view,
     unmount: () => {
       unmountChip()
       unmountSignatureControls()
+      unmountTouchHold()
     },
   }
 }
@@ -177,6 +185,7 @@ export function leaveReviewMode(editor: Editor): void {
   window.removeEventListener('keydown', blockShortcut, true)
   if (reviewModeKey.get(editor.state)) editor.unregisterPlugin(reviewModeKey)
   if (formTextKey.get(editor.state)) editor.unregisterPlugin(formTextKey)
+  if (signatureCaretKey.get(editor.state)) editor.unregisterPlugin(signatureCaretKey)
   if (filledFieldHighlightKey.get(editor.state)) editor.unregisterPlugin(filledFieldHighlightKey)
   if (undoCaretKey.get(editor.state)) editor.unregisterPlugin(undoCaretKey)
   if (fieldReportingKey.get(editor.state)) editor.unregisterPlugin(fieldReportingKey)
@@ -185,6 +194,7 @@ export function leaveReviewMode(editor: Editor): void {
   if (fieldRingKey.get(editor.state)) editor.unregisterPlugin(fieldRingKey)
   if (placeholderSelectKey.get(editor.state)) editor.unregisterPlugin(placeholderSelectKey)
   if (pageListKey.get(editor.state)) editor.unregisterPlugin(pageListKey)
+  if (heldSpotsKey.get(editor.state)) editor.unregisterPlugin(heldSpotsKey)
   chip?.unmount()
   chip = null
 }

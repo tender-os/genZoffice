@@ -11,18 +11,21 @@ export {
 } from './font-table'
 export { decodeEntities } from './parse-xml-text'
 export {
+  isPastedSignatureDrawing,
   isVoundSignatureDrawing,
+  PASTED_SIGNATURE_TITLE,
   repositionAnchoredPictureXml,
   VOUND_SIGNATURE_NAME,
-  withSignaturePlaces,
   type AnchoredPicturePlace,
 } from './repositionAnchoredPicture'
 export {
   isNewSignatureDrawing,
-  withNewSignaturePictures,
-  withNewTableSignaturePictures,
-  withSignatureRunAt,
-} from './newSignaturePicture'
+  signatureIdsOf,
+  withParagraphSignatures,
+  withPicturePlaceholder,
+  withTableSignatures,
+  type CellSignatures,
+} from './signaturePictures'
 export { sdtCheckboxGlyphs, sdtCheckboxIsChecked } from './checkbox-control'
 export {
   buildContentControlXml,

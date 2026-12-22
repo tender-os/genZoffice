@@ -80,6 +80,28 @@ const press = (target: Element, x: number, y: number) =>
       clientY: y,
     }),
   )
+/** a finger or a pen on the page: the browser asks with the touch whether it may scroll the page with it */
+const touch = (target: Element, type: string, x: number, y: number, pointerId = 1) => {
+  if (type === 'pointerdown') {
+    const start = new Event('touchstart', { bubbles: true, cancelable: true })
+    Object.assign(start, { touches: [{ clientX: x, clientY: y }] })
+    target.dispatchEvent(start)
+    if (!start.defaultPrevented) return 'the page scrolls'
+  }
+  target.dispatchEvent(
+    new PointerEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      clientX: x,
+      clientY: y,
+      pointerId,
+      pointerType: 'touch',
+      isPrimary: true,
+    }),
+  )
+  return 'the page stays'
+}
 const dragTo = (x: number, y: number) => {
   window.dispatchEvent(new MouseEvent('mousemove', { clientX: x, clientY: y }))
   window.dispatchEvent(new MouseEvent('mouseup', { clientX: x, clientY: y }))
@@ -97,6 +119,37 @@ describe('the signature picture under the drawn footnotes', () => {
       offsetXEmu: 30 * EMU_PER_PX,
       offsetYEmu: -450000 - 60 * EMU_PER_PX,
     })
+  })
+
+  it('takes a finger on the footnotes over it, and the page does not scroll with it', async () => {
+    const { editor, pos, note } = await pictureUnderFootnotes()
+
+    expect(touch(note, 'pointerdown', 200, 505)).toBe('the page stays')
+    touch(note, 'pointermove', 230, 445)
+    touch(note, 'pointerup', 230, 445)
+
+    expect(editor.state.doc.nodeAt(pos)?.attrs).toMatchObject({
+      offsetXEmu: 30 * EMU_PER_PX,
+      offsetYEmu: -450000 - 60 * EMU_PER_PX,
+    })
+    expect(touch(note, 'pointerdown', 600, 505)).toBe('the page scrolls')
+  })
+
+  it('resizes from a corner that the footnotes lie over', async () => {
+    const { editor, pos, note } = await pictureUnderFootnotes()
+    const corner = (editor.view.nodeDOM(pos) as HTMLElement).querySelector(
+      '[data-resize-handle="se"]',
+    )!
+    box(corner, 285, 542, 10, 10)
+
+    press(note, 288, 545)
+    dragTo(383, 568)
+
+    expect(editor.state.doc.nodeAt(pos)?.attrs).toMatchObject({
+      offsetXEmu: 0,
+      offsetYEmu: -450000,
+    })
+    expect(Number(editor.state.doc.nodeAt(pos)?.attrs.widthPx)).toBeGreaterThan(200)
   })
 
   it('leaves a press beside the picture to the footnote', async () => {

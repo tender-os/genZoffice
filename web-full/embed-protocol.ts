@@ -50,6 +50,18 @@
  *                                                                              no field edit; the next save writes it. Answered
  *                                                                              with vound:signatureInserted; only to an editor
  *                                                                              whose vound:ready lists 'insertSignature'
+ *                  { type: 'vound:signatureMenu', insert: string | null, remove: string }
+ *                                                                              the context menu's signature entries in the host's
+ *                                                                              language (signatureMenu.ts); insert is null for a
+ *                                                                              reviewer who may not sign. Without it, none
+ *                  { type: 'vound:pasteSignature', id, png: ArrayBuffer, widthEmu, heightEmu }
+ *                                                                              the signature for a vound:signatureWanted: goes
+ *                                                                              where the reviewer asked for it, belonging to no
+ *                                                                              field (signaturePaste.ts). An undoable host write;
+ *                                                                              answered with vound:signatureInserted
+ *                  { type: 'vound:cancelSignature', id }                       the signature for a vound:signatureWanted is
+ *                                                                              called off: the editor lets its place go
+ *                                                                              (heldSpots.ts), nothing is answered
  * Iframe → host:   { type: 'vound:ready', features? }                          the editor subscribed to open requests; features:
  *                                                                              what this editor does beyond the first protocol
  *                  { type: 'vound:saved', name: string, bytes: ArrayBuffer }   every save (⌘S, File › Save, 'save' command)
@@ -91,7 +103,11 @@
  *                                                                              false when the field showed no signature picture
  *                  { type: 'vound:signatureInserted', id, inserted: boolean }  the answer to vound:insertSignature: inserted
  *                                                                              false only when the block is not found;
- *                                                                              true also when the field already shows a picture
+ *                                                                              true also when the field already shows a picture;
+ *                                                                              for vound:pasteSignature false when its place is
+ *                                                                              gone
+ *                  { type: 'vound:signatureWanted', id }                       the reviewer asked for a signature at a place the
+ *                                                                              editor holds under id
  *
  * Both sides check the sender. The editor accepts a message only when event.origin is its own origin
  * and event.source is window.parent (embedMessages.ts); the host should accept one only from the
@@ -99,7 +115,7 @@
  * host and editor have to be served from the same origin. Bytes travel as transferable ArrayBuffers.
  */
 /** what an editor does beyond the first protocol, listed on vound:ready so a host can tell */
-export const EDITOR_FEATURES = ['removeSignature', 'insertSignature'] as const
+export const EDITOR_FEATURES = ['removeSignature', 'insertSignature', 'pasteSignature'] as const
 export type EditorFeature = (typeof EDITOR_FEATURES)[number]
 export type MarkerTone =
   'proposed' | 'gap' | 'conditional' | 'refused' | 'accepted' | 'rejected' | 'otherParty'
@@ -250,6 +266,15 @@ export type HostToEditor =
       widthEmu: number
       heightEmu: number
     }
+  | { type: 'vound:signatureMenu'; insert: string | null; remove: string }
+  | {
+      type: 'vound:pasteSignature'
+      id: string
+      png: ArrayBuffer
+      widthEmu: number
+      heightEmu: number
+    }
+  | { type: 'vound:cancelSignature'; id: string }
 export type EditorToHost =
   | { type: 'vound:ready'; features?: EditorFeature[] }
   | { type: 'vound:saved'; name: string; bytes: ArrayBuffer }
@@ -281,4 +306,5 @@ export type EditorToHost =
   | { type: 'vound:opened' }
   | { type: 'vound:signatureRemoved'; id: string; removed: boolean }
   | { type: 'vound:signatureInserted'; id: string; inserted: boolean }
+  | { type: 'vound:signatureWanted'; id: string }
 export const isEmbedded = (): boolean => window.parent !== window

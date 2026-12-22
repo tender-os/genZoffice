@@ -165,8 +165,11 @@ const insertColumn = (key: string, command: string) => [
 // Fill with AI opens the context menu in review mode; the shim names it, or says it does not apply here.
 const fillWithAiEntry = `{window.desktop.fillWithAiLabel?.() && (<>{item(window.desktop.fillWithAiLabel(), { ai: true, onClick: run(() => window.desktop.fillWithAi()) })}<div className="ctx-sep" /></>)}`
 
+// A signature here, or the signature under the pointer taken off (signatureMenu.ts); none without the host's names.
+const signatureEntry = `{(window.desktop.signatureEntries?.(menu) ?? []).map((entry) => (<div key={entry.label}>{item(entry.label, { onClick: run(entry.run) })}<div className="ctx-sep" /></div>))}`
+
 const insertEntryEdits = [
-  [`{item(t('appCut'), {`, `${fillWithAiEntry}\n      {item(t('appCut'), {`],
+  [`{item(t('appCut'), {`, `${fillWithAiEntry}\n      ${signatureEntry}\n      {item(t('appCut'), {`],
   insertColumn('ribbonInsertLeft', 'addColumnBefore'),
   insertColumn('ribbonInsertRight', 'addColumnAfter'),
   [`onClick={run(() => onTableDialog('insertCells'))}`, `style={${shows('ribbonInsertCells')} ? undefined : { display: 'none' }} onClick={run(() => onTableDialog('insertCells'))}`],

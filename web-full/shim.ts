@@ -26,15 +26,18 @@ import { acceptsHostMessage, readHostMessage } from './embedMessages'
 import { embeddedSave } from './embeddedSave'
 import { embedLang } from './embedLocale'
 import { isLockedToFields, setEditScope } from './editScope'
-import { embedLang } from './embedLocale'
 import { fillWithAiLabel, fillWithAiMessage } from './fillWithAi'
 import { caretIds } from './fieldReporting'
 import { applyFieldStyle } from './fieldStyle'
 import { applyFieldValue, placeCaret } from './fieldWrite'
 import { reopenField, settleField } from './fieldSettle'
+import { clearSpots, releaseSpot } from './heldSpots'
 import { markersKey, markersOnSave, markersPlugin, scrollToMarker, setCurrent, setMarkers, resetMarkers } from './markersPlugin'
 import { enterReviewMode, leaveReviewMode } from './reviewMode'
 import { insertSignaturePicture } from './signatureInsert'
+import { signatureEntries } from './signatureMenu'
+import { setSignatureNames } from './signatureNames'
+import { pasteSignature } from './signaturePaste'
 import { removeSignaturePictures } from './signatureRemoval'
 import { reviewFitWidth, reviewFitZoom } from './reviewGutter'
 import { menuShows } from './reviewMenu'
@@ -160,6 +163,8 @@ const known: Record<string, unknown> = {
   reviewFitWidth: (canvasWidth: number) => reviewFitWidth(canvasWidth, openMode === 'review'),
   reviewFitZoom: (zoom: number) => reviewFitZoom(zoom, openMode === 'review'),
   menuShows: (key: string) => menuShows(key, embedded, openMode === 'review'),
+  signatureEntries: (menu: { x: number; y: number }) =>
+    embedded && openMode === 'review' && hostEditor ? signatureEntries(hostEditor.view, menu, toHost) : [],
   fillWithAiLabel: () => {
     if (!embedded || openMode !== 'review' || !hostEditor) return null
     if (isLockedToFields() && caretIds(hostEditor.view).length === 0) return null
@@ -197,6 +202,8 @@ export function installDesktopShim() {
         case 'vound:open': {
           // first, before the markers go: the still copy shows the view as the reviewer left it
           if (msg.keepView) viewHold.hold(hostEditor?.view ?? null)
+          // a newer revision of the open document keeps the places a signature was asked for
+          else if (hostEditor) clearSpots(hostEditor.view)
           openMode = msg.mode ?? 'plain'
           if (hostEditor) { resetMarkers(hostEditor.view); clearReveal(hostEditor.view); applyMode(hostEditor) }
           reveals.opening()
@@ -260,6 +267,17 @@ export function installDesktopShim() {
           toHost({ type: 'vound:signatureInserted', id, inserted })
           break
         }
+        case 'vound:signatureMenu':
+          setSignatureNames({ insert: msg.insert, remove: msg.remove })
+          break
+        case 'vound:pasteSignature': {
+          const inserted = hostEditor ? pasteSignature(hostEditor.view, msg.id, msg) : false
+          toHost({ type: 'vound:signatureInserted', id: msg.id, inserted })
+          break
+        }
+        case 'vound:cancelSignature':
+          if (hostEditor) releaseSpot(hostEditor.view, msg.id)
+          break
       }
     })
   }

@@ -4,10 +4,24 @@
 /** the name VOUND's Word fill gives the signature picture on wp:docPr and pic:cNvPr */
 export const VOUND_SIGNATURE_NAME = 'VoundSignature'
 
+/** The drawing's own wp:docPr: a text box's drawing holds the drawings of its text too, after its own. */
+const ownDocPr = (xml: string) => /<wp:docPr\b[^>]*>/.exec(xml)?.[0] ?? ''
+
 /** whether `xml` is the floating signature picture VOUND's Word fill wrote */
 export const isVoundSignatureDrawing = (xml: string) =>
-  /<wp:anchor[\s>]/.test(xml) &&
-  new RegExp(`<wp:docPr\\b[^>]*\\bname="${VOUND_SIGNATURE_NAME}"`).test(xml)
+  /<wp:(?:anchor|inline)[\s>]/.exec(xml)?.[0].startsWith('<wp:anchor') === true &&
+  new RegExp(`\\bname="${VOUND_SIGNATURE_NAME}"`).test(ownDocPr(xml))
+
+/** the wp:docPr title of a signature the reviewer pasted anywhere in the document: it belongs to no field */
+export const PASTED_SIGNATURE_TITLE = 'VoundPasted'
+
+/** whether `xml` is a signature picture the reviewer pasted anywhere, not a field's own */
+export const isPastedSignatureDrawing = (xml: string) =>
+  isVoundSignatureDrawing(xml) &&
+  new RegExp(`\\btitle="${PASTED_SIGNATURE_TITLE}"`).test(ownDocPr(xml))
+
+/** the drawing's id, or the placeholder a new picture has for it until its save */
+export const signatureDrawingId = (xml: string) => /\bid="([^"]+)"/.exec(ownDocPr(xml))?.[1]
 
 export interface AnchoredPicturePlace {
   offsetXEmu: number
@@ -42,8 +56,6 @@ export function repositionAnchoredPictureXml(xml: string, next: AnchoredPictureP
   return out
 }
 
-const DRAWING = /<w:drawing[\s>][\s\S]*?<\/w:drawing>/g
-const docPrIdOf = (xml: string) => /<wp:docPr\b[^>]*\bid="(\d+)"/.exec(xml)?.[1]
 const offsetOf = (xml: string, position: RegExp) => Number(position.exec(xml)?.[2] ?? NaN)
 
 /** where a floating drawing sits and how large it is, or null when it is not placed by offsets */
@@ -58,20 +70,9 @@ function anchoredPicturePlaceOf(xml: string): AnchoredPicturePlace | null {
   return Object.values(place).every(Number.isFinite) ? place : null
 }
 
-/** The XML with each signature picture at the place and size `drawings` give it: the drawing with the same
- *  wp:docPr id keeps its bytes but for the offsets and extents, so an unmoved picture stays byte-identical.
- *  Null when one of them is not found exactly once. */
-export function withSignaturePlaces(xml: string, drawings: readonly string[]): string | null {
-  let out = xml
-  for (const drawing of drawings) {
-    const place = anchoredPicturePlaceOf(drawing)
-    const id = docPrIdOf(drawing)
-    const targets = (out.match(DRAWING) ?? []).filter(
-      (target) => isVoundSignatureDrawing(target) && docPrIdOf(target) === id,
-    )
-    if (!place || id === undefined || targets.length !== 1) return null
-    const placed = repositionAnchoredPictureXml(targets[0], place)
-    out = out.replace(targets[0], () => placed)
-  }
-  return out
+/** The drawing at the place and size of `placed`, the same picture as the editor holds it; it keeps its bytes but
+ *  for the offsets and extents, so an unmoved picture stays byte-identical. */
+export function withPlaceOf(xml: string, placed: string): string {
+  const place = anchoredPicturePlaceOf(placed)
+  return place ? repositionAnchoredPictureXml(xml, place) : xml
 }
