@@ -501,6 +501,23 @@ describe('the paragraph a signature is anchored to', () => {
       layOut(view, pos)
       return spotAt(view, 400, 310)?.pos
     })
-    expect(anchors).toEqual([startOf(view, 'Lena'), startOf(view, 'Ende')])
+    expect(anchors).toEqual([startOf(view, 'Lena'), startOf(view, 'Lena')])
+  })
+
+  // The break: a signature in the blank part of a high cell was anchored to the next cell or below the table. Word's
+  // rows are not as high as the editor's, so there it was drawn away from its cell. In a cell that is centred or at
+  // the bottom Word moves the text up to make room for the picture, and the picture with it.
+  it.each([
+    ['the clicked cell', '', 'Name'],
+    ['the next cell when Word would move the text of the clicked one', 'bottom', 'Stempel'],
+  ])('is in %s for a click below its text', async (_, vAlign, expected) => {
+    const cell = (text: string, tcPr = '') =>
+      `<w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/>${tcPr}</w:tcPr>${p(run(text))}</w:tc>`
+    const { view } = await open(
+      '<w:tbl><w:tblPr><w:tblW w:w="8000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid>' +
+        `<w:tr>${cell('Name', vAlign && `<w:vAlign w:val="${vAlign}"/>`)}${cell('Stempel')}</w:tr></w:tbl>`,
+    )
+    layOut(view, startOf(view, 'Name') + 'Name'.length + 1)
+    expect(spotAt(view, 400, 310)?.pos).toBe(startOf(view, expected))
   })
 })

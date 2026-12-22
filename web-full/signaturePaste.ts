@@ -59,11 +59,24 @@ function paragraphBeside($pos: ResolvedPos, direction: 1 | -1): ResolvedPos | nu
   return paragraphBeside($beside, direction)
 }
 
-/** the paragraph at the position, then the next one and the one before */
+/** whether the paragraph is in a table cell that is centred or at the bottom: Word counts a picture that reaches below
+ *  the text of such a cell as part of the text, and moves both up */
+const isMovedByPicture = ($pos: ResolvedPos) =>
+  Array.from({ length: $pos.depth }, (_, depth) => $pos.node(depth + 1)).some(
+    (node) => node.attrs.vAlign === 'center' || node.attrs.vAlign === 'bottom',
+  )
+
+/** The paragraph at the position, then the next one and the one before, of these first the one in the same table cell
+ *  or row. A click below a cell's text is at the end of the cell: the next paragraph is in another one, which Word can
+ *  draw elsewhere, as its rows are not exactly as high as the editor's. */
 function paragraphsFrom(view: EditorView, pos: number) {
   const $pos = view.state.doc.resolve(pos)
   const $here = $pos.parent.isTextblock && isInFile($pos) ? $pos : null
-  return [$here, paragraphBeside($pos, 1), paragraphBeside($pos, -1)].filter(($at) => !!$at)
+  const closeness = ($at: ResolvedPos) => (isMovedByPicture($at) ? 0 : $pos.sharedDepth($at.pos))
+  const beside = [paragraphBeside($pos, 1), paragraphBeside($pos, -1)]
+    .filter(($at) => !!$at)
+    .sort(($a, $b) => closeness($b) - closeness($a))
+  return $here ? [$here, ...beside] : beside
 }
 
 /** the place under a point of the window, or null where the page has no text to anchor a picture to */
