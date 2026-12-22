@@ -4,7 +4,6 @@ import {
   inlinePictureDrawingXml,
   isVoundSignatureDrawing,
   repositionAnchoredPictureXml,
-  withSignaturePlaces,
 } from '../src/index'
 import { signatureDrawingXml } from './helpers/signature-drawing'
 
@@ -74,30 +73,12 @@ describe('isVoundSignatureDrawing', () => {
       isVoundSignatureDrawing(inline.replace('name="Picture 1"', 'name="VoundSignature"')),
     ).toBe(false)
   })
-})
 
-describe('withSignaturePlaces', () => {
-  const paragraph = (drawing: string) =>
-    `<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r>${drawing}</w:r><w:r><w:t>Max</w:t></w:r></w:p>`
-  const moved = signatureDrawingXml({ offsetYEmu: -190500 })
-
-  it('carries the moved place into the original drawing with the same docPr id', () => {
-    const original = paragraph(signatureDrawingXml())
-    expect(withSignaturePlaces(original, [moved])).toBe(paragraph(moved))
-  })
-
-  it('leaves an unmoved drawing byte-identical, also when the editor wrote it differently', () => {
-    const wordWritten = signatureDrawingXml().replace(
-      '<wp:effectExtent l="0" t="0" r="0" b="0"/>',
-      '<wp:effectExtent l="0" t="0" r="0" b="0"></wp:effectExtent>',
+  it('takes no text box for the signature inside it', () => {
+    const box = signatureDrawingXml({ name: 'Textfeld 1' }).replace(
+      '<a:graphic>',
+      `<w:txbxContent><w:p><w:r>${signatureDrawingXml()}</w:r></w:p></w:txbxContent><a:graphic>`,
     )
-    expect(withSignaturePlaces(paragraph(wordWritten), [signatureDrawingXml()])).toBe(
-      paragraph(wordWritten),
-    )
-  })
-
-  it('finds nothing to move for another docPr id', () => {
-    const other = signatureDrawingXml().replaceAll('id="7"', 'id="9"')
-    expect(withSignaturePlaces(paragraph(other), [moved])).toBeNull()
+    expect(isVoundSignatureDrawing(box)).toBe(false)
   })
 })

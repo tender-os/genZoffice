@@ -16,16 +16,15 @@ export {
   PASTED_SIGNATURE_TITLE,
   repositionAnchoredPictureXml,
   VOUND_SIGNATURE_NAME,
-  withoutDeletedSignatures,
-  withSignaturePlaces,
   type AnchoredPicturePlace,
 } from './repositionAnchoredPicture'
 export {
   isNewSignatureDrawing,
-  withNewSignaturePictures,
-  withNewTableSignaturePictures,
-  withSignatureRunAt,
-} from './newSignaturePicture'
+  signatureIdsOf,
+  withPicturePlaceholder,
+  withTableSignatures,
+  type CellSignatures,
+} from './signaturePictures'
 export { sdtCheckboxGlyphs, sdtCheckboxIsChecked } from './checkbox-control'
 export {
   buildContentControlXml,

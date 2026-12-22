@@ -29,9 +29,10 @@ import {
   isNewSignatureDrawing,
   isVoundSignatureDrawing,
   repositionAnchoredPictureXml,
-  withNewTableSignaturePictures,
-  withoutDeletedSignatures,
-  withSignaturePlaces,
+  signatureIdsOf,
+  withPicturePlaceholder,
+  withTableSignatures,
+  type CellSignatures,
   type AnchoredPicturePlace,
   resizeInlinePictureXml,
   NEW_PICTURE_TOKEN_PREFIX,
@@ -1472,7 +1473,7 @@ function inlineFormattingSignature(content: PmNode[] | undefined): string[] {
   const styles: string[] = []
   for (const node of content ?? []) {
     // Vound fork: VOUND's signature picture is added, moved, resized and deleted in place
-    // (patchSignaturePictures), which keeps the table's fields
+    // (withEditorSignatures), which keeps the table's fields
     if (node.type === 'docInlineImage' && isVoundSignatureDrawing(String(node.attrs?.xml ?? '')))
       continue
     // the schema re-sorts marks by rank on load, so the parse-side order must not count
@@ -1511,12 +1512,11 @@ export function tableFormattingSignature(table: PmNode): string {
           paragraph.type === 'docParagraph' || paragraph.type === 'docListItem'
             ? paragraphText(paragraph)
             : null,
-          // Vound fork: not the signature picture signed with since the last save, which the table's patch adds
-          // (patchSignaturePictures): a table whose regeneration would lose its fields is kept without it
+          // Vound fork: not VOUND's signature picture, which is written in place (withEditorSignatures)
           (paragraph.content ?? []).some(
             (node) =>
               node.type === 'docInlineImage' &&
-              !isNewSignatureDrawing(String(node.attrs?.xml ?? '')),
+              !isVoundSignatureDrawing(String(node.attrs?.xml ?? '')),
           ),
         ]),
       ),
@@ -2325,14 +2325,54 @@ function regeneratedTableXml(model: TableModel, original: Block) {
   const rebuilt = generateTableModelXml(model, source)
   if (source === undefined || keepsFormFields(source, rebuilt)) return rebuilt
   const texts = tableTextsPatchFromModel(model, original)
-  return withCellFormats(texts ? patchTableCellTexts(source, texts) : source, model, original)
+  const patched = texts ? patchTableCellTexts(source, texts) : source
+  return withEditorSignatures(withCellFormats(patched, model, original), model, original)
+}
+
+/** whether a signature's drawing and picture are the ones of another */
+const signatureKey = (xml: string, dataUrl: string) =>
+  [
+    signatureIdsOf([{ text: '', image: { xml, dataUrl } }]),
+    /r:embed="([^"]+)"/.exec(xml)?.[1],
+    dataUrl,
+  ].join(' ')
+
+/** Vound fork: the document with each signature that is no longer in the opened file as a new picture. An undo after
+ *  the save brings back a deleted signature with the drawing of the earlier file: its picture may be gone since, or
+ *  its ids may name another signature. */
+function withRestoredSignatures(doc: PmNode, originalBlocks: Block[]): PmNode {
+  const runs = originalBlocks.flatMap((block) => [
+    ...(block.runs ?? []),
+    ...(block.table?.rows.flat().flatMap((cell) => cell.richParas ?? []) ?? []).flatMap(
+      (p) => p.runs,
+    ),
+  ])
+  const inFile = new Set(
+    runs.flatMap(({ image }) =>
+      image && isVoundSignatureDrawing(image.xml) ? signatureKey(image.xml, image.dataUrl) : [],
+    ),
+  )
+  const restored = (node: PmNode): PmNode => {
+    if (node.content) return { ...node, content: node.content.map(restored) }
+    const xml = String(node.attrs?.xml ?? '')
+    if (
+      node.type !== 'docInlineImage' ||
+      !isVoundSignatureDrawing(xml) ||
+      isNewSignatureDrawing(xml)
+    )
+      return node
+    if (inFile.has(signatureKey(xml, String(node.attrs?.dataUrl ?? '')))) return node
+    const placeholder = nextSignaturePictureToken()
+    return { ...node, attrs: { ...node.attrs, xml: withPicturePlaceholder(xml, placeholder) } }
+  }
+  return restored(doc)
 }
 
 export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): SavePlan {
   newPictures.clear()
   newPictureSeq = 0
   newPictureTokenOf = new WeakMap()
-  const doc = normalizeZoteroFieldParts(inputDoc)
+  const doc = withRestoredSignatures(normalizeZoteroFieldParts(inputDoc), originalBlocks)
   const originalByIndex = new Map<number, Block>()
   for (const block of originalBlocks) {
     if (!block.hidden && block.docxIndex !== null) originalByIndex.set(block.docxIndex, block)
@@ -2472,29 +2512,25 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
           // an accepted tracked insertion: the table without its revision wrapper, with the cell edits
           const accepted = unwrapBlockRevisionXml(original.originalXml)
           changedCount++
-          pushBlock({
-            kind: 'xml',
-            xml: tableTexts ? patchTableCellTexts(accepted, tableTexts) : accepted,
-          })
+          const edited = tableTexts ? patchTableCellTexts(accepted, tableTexts) : accepted
+          pushBlock({ kind: 'xml', xml: withEditorSignatures(edited, model, original) })
           continue
         }
-        // the original table, with the cell edits and a moved signature picture patched in; null when it
-        // must be regenerated
+        // the original table with the cell edits and the signatures patched in; it is regenerated for any other change
         const kept = structurallyUnchanged && formattingUnchanged
+        const source = original.originalXml
         const keptXml =
-          kept && original.originalXml
-            ? patchSignaturePictures(
-                tableTexts
-                  ? patchTableCellTexts(original.originalXml, tableTexts)
-                  : original.originalXml,
-                node,
+          kept && source
+            ? withEditorSignatures(
+                tableTexts ? patchTableCellTexts(source, tableTexts) : source,
+                model,
                 original,
               )
-            : null
-        if (keptXml !== null && keptXml !== original.originalXml) {
+            : source
+        if (kept && keptXml && keptXml !== source) {
           changedCount++
           pushBlock({ kind: 'xml', xml: keptXml })
-        } else if (kept && (keptXml !== null || !original.originalXml)) {
+        } else if (kept) {
           pushBlock({ kind: 'original', docxIndex: idx! })
         } else {
           changedCount++
@@ -3879,33 +3915,35 @@ function signaturePictureXml(xml: string, node: PmNode): string {
   return place ? repositionAnchoredPictureXml(xml, place) : xml
 }
 
-/** The table's XML with each signature picture the reviewer moved or resized at its new place, and without those
- *  they deleted; the rest of the XML stays as it is, so the table's fields and controls stay too. Null when a moved picture is not found
- *  once in the XML. */
-function patchSignaturePictures(tableXml: string, table: PmNode, original: Block): string | null {
-  const left: string[] = []
-  const moved: string[] = []
-  const paragraphs: Run[][] = []
-  const visit = (node: PmNode) => {
-    // Vound fork: a picture the reviewer signed with since the last save is added (newSignaturePicture.ts)
-    if (node.type === 'docParagraph' || node.type === 'docListItem')
-      paragraphs.push(inlineToRuns(node.content ?? []))
-    node.content?.forEach(visit)
-    const xml = String(node.attrs?.xml ?? '')
-    if (
-      node.type !== 'docInlineImage' ||
-      !isVoundSignatureDrawing(xml) ||
-      isNewSignatureDrawing(xml)
-    )
-      return
-    left.push(xml)
-    const placed = signaturePictureXml(xml, node)
-    if (placed !== xml) moved.push(placed)
-  }
-  visit(table)
-  tableXml = withoutDeletedSignatures(tableXml, original, left)
-  tableXml = withNewTableSignaturePictures(tableXml, paragraphs)
-  return moved.length === 0 ? tableXml : withSignaturePlaces(tableXml, moved)
+/** the runs of the cell's paragraphs in the order the patched table has them: the editor's own, but a cell with a
+ *  nested table keeps its original paragraphs (tableTextsPatchFromModel) */
+function savedParagraphs(cell: TableCell, original: TableCell): CellSignatures['paragraphs'] {
+  const paragraphs = cell.richParas ?? []
+  const originals = original.richParas ?? []
+  if (!cell.nestedTables?.length || paragraphs.length === originals.length)
+    return paragraphs.map(({ runs }) => runs)
+  return originals.map(
+    (_, i) =>
+      paragraphs.find((p) => originalParaIndex(original, p.sourceParaIndex) === i)?.runs ?? null,
+  )
+}
+
+/** Vound fork: a table's kept XML with VOUND's signatures as the editor shows them; the rest of it stays as it is,
+ *  so the table's fields and controls stay too. A cell the editor does not show (one merged into the cell above, a
+ *  nested table's) keeps its signatures. */
+function withEditorSignatures(tableXml: string, model: TableModel, original: Block): string {
+  const cells = model.rows.map((row, r) => {
+    const originalRow = patchableCells(original.table?.rows[r])
+    return patchableCells(row).map((cell, c): CellSignatures | null => {
+      const originalCell = originalRow[c]
+      if (!originalCell || cell.vMerge === 'continue') return null
+      const shown = signatureIdsOf((originalCell.richParas ?? []).flatMap(({ runs }) => runs))
+      const now = signatureIdsOf((cell.richParas ?? []).flatMap(({ runs }) => runs))
+      if (shown.length === 0 && now.length === 0) return null
+      return { paragraphs: savedParagraphs(cell, originalCell), shown }
+    })
+  })
+  return withTableSignatures(tableXml, cells)
 }
 
 /** an installed symbol font draws the w:sym glyph itself (the exact Word shape), so the

@@ -117,12 +117,7 @@ import {
   patchZoteroDocumentDataXml,
 } from './zotero-doc-props'
 import { applyPropertyChanges, type PropertyChanges } from './doc-properties'
-import { isNewSignatureDrawing, withNewSignaturePictures } from './newSignaturePicture'
-import {
-  isVoundSignatureDrawing,
-  withoutDeletedSignatures,
-  withSignaturePlaces,
-} from './repositionAnchoredPicture'
+import { signatureIdsOf, withParagraphSignatures } from './signaturePictures'
 
 /**
  * Relationship attributes are read quote-agnostically and with any spacing
@@ -1650,19 +1645,16 @@ export async function saveDocx(
         patched && align && align !== originalBlock?.format?.align
           ? withParagraphAlignment(patched, align)
           : patched
-      // Vound fork: and VOUND's signature picture where the reviewer moved it, or without the one they deleted (the
-      // text patch keeps drawings)
-      const signatures = (fb.block.runs ?? [])
-        .map((run) => run.image?.xml ?? '')
-        .filter((xml) => isVoundSignatureDrawing(xml) && !isNewSignatureDrawing(xml))
-      // Vound fork: and the one the reviewer signed with since the last save (newSignaturePicture.ts)
-      const left = aligned && withoutDeletedSignatures(aligned, originalBlock, signatures)
-      const surgical =
-        left &&
-        withNewSignaturePictures(withSignaturePlaces(left, signatures) ?? left, fb.block.runs ?? [])
-      xml = surgical ?? generateParagraphXml(fb.block, genCtx)
+      // Vound fork: and VOUND's signatures as the editor shows them; the text patch keeps the paragraph's own
+      const withSignatures = (paragraph: string) =>
+        withParagraphSignatures(
+          paragraph,
+          fb.block.runs ?? [],
+          signatureIdsOf(originalBlock?.runs ?? []),
+        )
+      xml = aligned ? withSignatures(aligned) : generateParagraphXml(fb.block, genCtx)
       // Vound fork: a rebuild that would lose a form field or a control keeps the original paragraph
-      if (originalPara && !keepsFormFields(originalPara, xml)) xml = originalPara
+      if (originalPara && !keepsFormFields(originalPara, xml)) xml = withSignatures(originalPara)
       // If the original paragraph was inside a w:sdt shell, re-wrap it
       const shell = fb.block.sdtShell
       if (shell && !unwrapTags.has(shell.tag)) {

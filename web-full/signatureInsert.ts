@@ -2,7 +2,7 @@
 // signer's name, as 10x's Word fill places it (convex-lib/docxSlotFill/core/slotSignaturePicture.ts): a floating
 // picture anchored to the name's first character, standing on the name's line at the size the host gives. The
 // reviewer sees it at once and can move it; the host's next save writes it into the file
-// (packages/docx-engine/src/newSignaturePicture.ts). Before, a server step placed it on the saved revision, and the
+// (packages/docx-engine/src/signaturePictures.ts). Before, a server step placed it on the saved revision, and the
 // reviewer waited for that save and the server's render before the picture showed. A field whose text does not hold
 // the name once (a line another field filled, an empty field signed without a line) gets the picture at its start:
 // the reviewer moves it where it belongs. One undoable step, written as the host's, so it reports no field edit.
@@ -88,7 +88,7 @@ export const signaturePicture = (schema: Schema, image: SignatureImage, place: P
 const FIELD_MARKS = new Set(['formTextField', 'instrField'])
 
 /** `at`, or the start of the legacy field whose text runs across it: the save writes the picture in front of such a
- *  field (packages/docx-engine/src/newSignaturePicture.ts), so the editor shows it there from the start */
+ *  field (packages/docx-engine/src/signaturePictures.ts), so the editor shows it there from the start */
 export function outsideField(doc: PmNode, at: number) {
   const $at = doc.resolve(at)
   const field = $at.nodeAfter?.marks.find((mark) => FIELD_MARKS.has(mark.type.name))

@@ -151,7 +151,8 @@ describe('a signature picture the editor places itself', () => {
         `<w:p>${textBox('Stempel')}${run('Max Mustermann')}</w:p>`,
       ),
       'cell',
-      `</mc:AlternateContent></w:r>PICTURE${run('Max Mustermann')}</w:p>`,
+      // the box floats too, so the picture stands on the name in front of it as well
+      `<w:p>PICTURE${textBox('Stempel')}${run('Max Mustermann')}</w:p>`,
     ],
   ] as const)(
     'reaches the file in front of the name in %s, and the rest stays as it was',
