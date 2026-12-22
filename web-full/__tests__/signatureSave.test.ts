@@ -263,6 +263,28 @@ describe('a pasted signature is saved in the paragraph it was pasted in', () => 
   })
 })
 
+describe('a line without text that holds a signature', () => {
+  // The break: such a line opened as a plain picture, so its form field and the signature's handles were gone.
+  it.each([
+    ['an empty form field', p(formText('     ')), '     '],
+    ['nothing else', p(''), ''],
+  ])('opens again as the line it was, with %s', async (_case, line, text) => {
+    const doc = await open(p(run('Name')) + line + p(run('Ende')))
+    pasteAt(doc.view, paragraphStart(doc.view, text))
+    const saved = await doc.save()
+
+    const again = await open(saved.bytes)
+    expect(placesIn(again.view)).toEqual([text])
+    expect((await again.save()).xml).toBe(saved.xml)
+
+    const [pos] = signaturesIn(again.view)
+    again.view.dispatch(again.view.state.tr.delete(pos, pos + 1))
+    const without = await again.save()
+    expect(await signaturesInFile(without)).toBe(0)
+    expect(without.xml.split('FORMTEXT').length).toBe(saved.xml.split('FORMTEXT').length)
+  })
+})
+
 describe('a signature inside a text box', () => {
   const box = textBox(p(signature(8) + run('Max Mustermann')))
   it.each([

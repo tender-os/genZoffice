@@ -1103,8 +1103,12 @@ async function buildBlock(
   // the text instead of silently dropping it behind an image block.
   // Non-field drawing paragraphs take the drawing branch below, which keeps
   // mixed text + inline-image paragraphs editable.
+  // Vound fork: so do VOUND's signatures over an empty form field, which stays a line to type into
+  const ownDrawings = topLevelDrawings(detect)
+  const onlySignatures = ownDrawings.length > 0 && ownDrawings.every(isVoundSignatureDrawing)
   if (
     hasFields &&
+    !onlySignatures &&
     detect.includes('<w:drawing') &&
     !detect.includes('<c:chart') &&
     !detect.includes('r:dm=') &&
@@ -1497,8 +1501,6 @@ async function buildBlock(
     }
     // Vound fork: a paragraph that holds nothing but VOUND's signatures (one pasted on an empty line) stays a
     // paragraph with run pictures: as an image block the reviewer could not move or remove them as signatures
-    const ownDrawings = topLevelDrawings(detect)
-    const onlySignatures = ownDrawings.length > 0 && ownDrawings.every(isVoundSignatureDrawing)
     if (onlySignatures && !detect.includes('<w:pict')) {
       await resolveBlipMedia(detect, ctx)
       return buildTextParagraph(base, xml, ctx, true, el.start)

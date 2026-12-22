@@ -7,7 +7,8 @@
 // click. That is the start of the paragraph under the pointer, so it splits no text a field write or a save looks
 // for, and moves with that paragraph. Three places differ: a paragraph that opens with a form box keeps its box
 // first (boxGap.ts), in a paragraph that runs over a page break the picture is anchored where the reviewer clicked,
-// and over a block without text of its own (a dropdown line, a text box) to a neighbour on the same page.
+// and over a block without text of its own (a dropdown line, a text box, the space beside a short table row) to a
+// neighbour on the same page.
 import type { ResolvedPos } from '@tiptap/pm/model'
 import { NodeSelection, Selection } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
@@ -42,14 +43,27 @@ function anchorIn(view: EditorView, $at: ResolvedPos, y: number) {
   return pastItsPage ? outsideField(view.state.doc, $at.pos) : start
 }
 
+/** false in the empty space beside a table row that is shorter than its table (w:gridBefore, w:gridAfter): a cell
+ *  only in the editor, so a save drops what it holds */
+const isInFile = ($pos: ResolvedPos) =>
+  !Array.from({ length: $pos.depth }, (_, depth) => $pos.node(depth + 1)).some(
+    (node) => node.attrs.gridGap,
+  )
+
+/** the nearest paragraph of the file after (1) or before (-1) the position */
+function paragraphBeside($pos: ResolvedPos, direction: 1 | -1): ResolvedPos | null {
+  const outside = () => $pos.doc.resolve(direction === 1 ? $pos.after() : $pos.before())
+  const $from = $pos.parent.isTextblock ? outside() : $pos
+  const $beside = Selection.findFrom($from, direction, true)?.$from
+  if (!$beside || isInFile($beside)) return $beside ?? null
+  return paragraphBeside($beside, direction)
+}
+
 /** the paragraph at the position, then the next one and the one before */
 function paragraphsFrom(view: EditorView, pos: number) {
-  const { doc } = view.state
-  const $pos = doc.resolve(pos)
-  const inText = $pos.parent.isTextblock
-  const next = Selection.findFrom(inText ? doc.resolve($pos.after()) : $pos, 1, true)
-  const before = Selection.findFrom(inText ? doc.resolve($pos.before()) : $pos, -1, true)
-  return [inText ? $pos : null, next?.$from, before?.$from].filter((at) => !!at)
+  const $pos = view.state.doc.resolve(pos)
+  const $here = $pos.parent.isTextblock && isInFile($pos) ? $pos : null
+  return [$here, paragraphBeside($pos, 1), paragraphBeside($pos, -1)].filter(($at) => !!$at)
 }
 
 /** the place under a point of the window, or null where the page has no text to anchor a picture to */

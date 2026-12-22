@@ -480,4 +480,27 @@ describe('the paragraph a signature is anchored to', () => {
     expect(spotAt(view, 400, 490)).toMatchObject({ pos: first, y: 190 })
     expect(spotAt(view, 400, 540)).toMatchObject({ pos: second, y: -60 })
   })
+
+  // The break: the empty space beside a row that starts or ends further in than the table is a cell only in the
+  // editor. A signature anchored in it was gone after the save.
+  it('is in a cell of the file for a click beside a row that is shorter than its table', async () => {
+    const cell = (text: string) =>
+      `<w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>${p(run(text))}</w:tc>`
+    const { view } = await open(
+      '<w:tbl><w:tblPr><w:tblW w:w="9000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid>' +
+        `<w:tr>${cell('Name')}${cell('Ort')}${cell('Datum')}</w:tr>` +
+        `<w:tr><w:trPr><w:gridBefore w:val="1"/><w:gridAfter w:val="1"/></w:trPr>${cell('Lena')}</w:tr></w:tbl>` +
+        p(run('Ende')),
+    )
+    const fillers: number[] = []
+    view.state.doc.descendants((node, pos) => {
+      if (node.attrs.gridGap) fillers.push(pos + 2)
+    })
+    expect(fillers).toHaveLength(2)
+    const anchors = fillers.map((pos) => {
+      layOut(view, pos)
+      return spotAt(view, 400, 310)?.pos
+    })
+    expect(anchors).toEqual([startOf(view, 'Lena'), startOf(view, 'Ende')])
+  })
 })
