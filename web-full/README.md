@@ -47,6 +47,7 @@ or none, means English); the stand-alone page stays English.
 | host → editor | `{ type: 'vound:reveal', requestId, text, pageHint? }` scroll to a cited passage and mark it (see Reveal); answered with `vound:revealResult` |
 | host → editor | `{ type: 'vound:signatureMenu', insert: string \| null, remove: string }` names the context menu's signature entries (see Pasted signatures); `insert: null` for a reviewer who may not sign |
 | host → editor | `{ type: 'vound:pasteSignature', id, png: ArrayBuffer, widthEmu, heightEmu }` the signature for a `vound:signatureWanted`; answered with `vound:signatureInserted` |
+| host → editor | `{ type: 'vound:cancelSignature', id }` the reviewer called that signature off; the editor lets its place go |
 | editor → host | `{ type: 'vound:ready' }` after the editor subscribed to open requests |
 | editor → host | `{ type: 'vound:saved', name, bytes: ArrayBuffer }` on every save (⌘S, File › Save, the save command) |
 | editor → host | `{ type: 'vound:dirty', dirty: boolean }` when unsaved changes appear or a save clears them |
@@ -253,7 +254,11 @@ had.
 A right-click anywhere in the document, or a finger held on it (`touchHold.ts`: an iPad sends no `contextmenu`), offers
 the host's `insert` entry (`signatureMenu.ts`). It holds the place under the pointer and posts `vound:signatureWanted`
 with an `id`; the host finds out who signs and answers with `vound:pasteSignature` under that `id`. The place follows
-every edit meanwhile, also through a save (`signaturePaste.ts`); `inserted: false` says it is gone.
+every edit meanwhile, also through a save and a newer revision (`heldSpots.ts`); `inserted: false` says its line is
+gone. `vound:cancelSignature` lets the place go when nobody signs after all.
+
+Word draws a floating picture on the page of the character it is anchored to, so the picture is anchored to a
+paragraph on the page of the click (`signaturePaste.ts`). A page without any text of its own offers no entry.
 
 The picture is the one a sign press inserts, marked by `title="VoundPasted"` on its `wp:docPr`: it belongs to no field,
 so signing a field or taking its signature off leaves a pasted one in the same paragraph or cell alone, and the other way

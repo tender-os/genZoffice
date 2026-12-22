@@ -26,18 +26,18 @@ import { acceptsHostMessage, readHostMessage } from './embedMessages'
 import { embeddedSave } from './embeddedSave'
 import { embedLang } from './embedLocale'
 import { isLockedToFields, setEditScope } from './editScope'
-import { embedLang } from './embedLocale'
 import { fillWithAiLabel, fillWithAiMessage } from './fillWithAi'
 import { caretIds } from './fieldReporting'
 import { applyFieldStyle } from './fieldStyle'
 import { applyFieldValue, placeCaret } from './fieldWrite'
 import { reopenField, settleField } from './fieldSettle'
+import { clearSpots, releaseSpot } from './heldSpots'
 import { markersKey, markersOnSave, markersPlugin, scrollToMarker, setCurrent, setMarkers, resetMarkers } from './markersPlugin'
 import { enterReviewMode, leaveReviewMode } from './reviewMode'
 import { insertSignaturePicture } from './signatureInsert'
 import { signatureEntries } from './signatureMenu'
 import { setSignatureNames } from './signatureNames'
-import { clearSpots, pasteSignature } from './signaturePaste'
+import { pasteSignature } from './signaturePaste'
 import { removeSignaturePictures } from './signatureRemoval'
 import { reviewFitWidth, reviewFitZoom } from './reviewGutter'
 import { menuShows } from './reviewMenu'
@@ -275,6 +275,9 @@ export function installDesktopShim() {
           toHost({ type: 'vound:signatureInserted', id: msg.id, inserted })
           break
         }
+        case 'vound:cancelSignature':
+          if (hostEditor) releaseSpot(hostEditor.view, msg.id)
+          break
       }
     })
   }

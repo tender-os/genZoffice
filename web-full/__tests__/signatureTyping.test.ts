@@ -11,10 +11,11 @@ import { editorExtensions } from '../../apps/docs/src/renderer/editor/extensions
 import { isVoundSignature } from '../../apps/docs/src/renderer/editor/signature-picture'
 import type { EditorToHost } from '../embed-protocol'
 import { setEditScope } from '../editScope'
+import { holdSpot } from '../heldSpots'
 import { markersPlugin, setMarkers } from '../markersPlugin'
 import { enterReviewMode, leaveReviewMode } from '../reviewMode'
 import { insertSignaturePicture } from '../signatureInsert'
-import { holdSpot, pasteSignature } from '../signaturePaste'
+import { pasteSignature } from '../signaturePaste'
 import { stubLayoutObservers } from './layoutObservers.testkit'
 
 const PNG = Uint8Array.from(atob(TINY_PNG_BASE64), (char) => char.charCodeAt(0)).buffer

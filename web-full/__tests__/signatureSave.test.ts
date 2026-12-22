@@ -11,7 +11,8 @@ import { blocksToPmDoc, pmDocToSavePlan } from '../../apps/docs/src/renderer/edi
 import { editorExtensions } from '../../apps/docs/src/renderer/editor/extensions'
 import { rewriteKeepingHistory } from '../../apps/docs/src/renderer/editor/rewrite-keeping-history'
 import { isVoundSignature } from '../../apps/docs/src/renderer/editor/signature-picture'
-import { holdSpot, pasteSignature, signaturePastePlugin } from '../signaturePaste'
+import { heldSpotsPlugin, holdSpot } from '../heldSpots'
+import { pasteSignature } from '../signaturePaste'
 
 const PNG = Uint8Array.from(atob(TINY_PNG_BASE64), (char) => char.charCodeAt(0)).buffer
 const IMAGE = { png: PNG, widthEmu: 1905000, heightEmu: 476250 }
@@ -71,7 +72,7 @@ async function open(body: string | Uint8Array) {
   document.body.append(element)
   const editor = new Editor({ element, extensions: editorExtensions })
   editor.commands.setContent(blocksToPmDoc(parsed.blocks) as never)
-  editor.registerPlugin(signaturePastePlugin())
+  editor.registerPlugin(heldSpotsPlugin())
   editors.push(editor)
   return { editor, view: editor.view, parsed, save: () => save(editor, parsed) }
 }

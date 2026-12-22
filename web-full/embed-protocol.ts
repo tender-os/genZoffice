@@ -59,6 +59,9 @@
  *                                                                              where the reviewer asked for it, belonging to no
  *                                                                              field (signaturePaste.ts). An undoable host write;
  *                                                                              answered with vound:signatureInserted
+ *                  { type: 'vound:cancelSignature', id }                       the signature for a vound:signatureWanted is
+ *                                                                              called off: the editor lets its place go
+ *                                                                              (heldSpots.ts), nothing is answered
  * Iframe → host:   { type: 'vound:ready', features? }                          the editor subscribed to open requests; features:
  *                                                                              what this editor does beyond the first protocol
  *                  { type: 'vound:saved', name: string, bytes: ArrayBuffer }   every save (⌘S, File › Save, 'save' command)
@@ -271,6 +274,7 @@ export type HostToEditor =
       widthEmu: number
       heightEmu: number
     }
+  | { type: 'vound:cancelSignature'; id: string }
 export type EditorToHost =
   | { type: 'vound:ready'; features?: EditorFeature[] }
   | { type: 'vound:saved'; name: string; bytes: ArrayBuffer }

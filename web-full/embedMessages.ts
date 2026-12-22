@@ -220,6 +220,8 @@ export function readHostMessage(data: unknown): HostToEditor | null {
     return { type: 'vound:removeSignature', id: data.id }
   if (data.type === 'vound:insertSignature') return readSignatureInsert(data)
   if (data.type === 'vound:pasteSignature') return readSignaturePaste(data)
+  if (data.type === 'vound:cancelSignature' && typeof data.id === 'string')
+    return { type: 'vound:cancelSignature', id: data.id }
   if (data.type === 'vound:signatureMenu') return readSignatureMenu(data)
   if (data.type === 'vound:focus' && (typeof data.id === 'string' || data.id === null))
     return { type: 'vound:focus', id: data.id }

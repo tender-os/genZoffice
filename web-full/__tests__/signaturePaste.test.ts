@@ -7,18 +7,21 @@ import { parseDocx, saveDocx } from '@genoffice/docx-engine'
 import { buildDocx, TINY_PNG_BASE64 } from '../../packages/docx-engine/tests/helpers/build-docx'
 import { blocksToPmDoc, pmDocToSavePlan } from '../../apps/docs/src/renderer/editor/convert'
 import { editorExtensions } from '../../apps/docs/src/renderer/editor/extensions'
+import { appendStreamedNodes } from '../../apps/docs/src/renderer/file-actions'
+import { setContentPhased } from '../../apps/docs/src/renderer/phased-content'
 import {
   isPastedSignature,
   isVoundSignature,
 } from '../../apps/docs/src/renderer/editor/signature-picture'
 import type { EditorToHost, SlotMarker } from '../embed-protocol'
 import { editScopePlugin, setEditScope } from '../editScope'
+import { heldSpotsPlugin, holdSpot, releaseSpot } from '../heldSpots'
 import { markersPlugin, setMarkers } from '../markersPlugin'
 import { formFieldBlankStart } from '../placeholderText'
 import { insertSignaturePicture } from '../signatureInsert'
 import { signatureEntries } from '../signatureMenu'
 import { setSignatureNames } from '../signatureNames'
-import { holdSpot, pasteSignature, signaturePastePlugin, spotAt } from '../signaturePaste'
+import { pasteSignature, spotAt } from '../signaturePaste'
 import { removeSignaturePictures } from '../signatureRemoval'
 
 const PX = 9525
@@ -55,7 +58,7 @@ async function open(body: string | Uint8Array, markers: SlotMarker[] = []) {
   editors.push(editor)
   const post = vi.fn<(msg: EditorToHost) => void>()
   editor.registerPlugin(markersPlugin)
-  editor.registerPlugin(signaturePastePlugin())
+  editor.registerPlugin(heldSpotsPlugin())
   editor.registerPlugin(editScopePlugin(post))
   setMarkers(editor.view, markers)
   const save = async () => {
@@ -330,5 +333,137 @@ describe('the signature entries of the context menu', () => {
     menuAt(view, post)[0].run()
     expect(picturesIn(view)).toHaveLength(0)
     expect(post).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('the place held for a signature', () => {
+  const LINES = p(run('Oben')) + p(run('Der Bieter erklärt')) + p(run('Unten'))
+  const hold = (view: View, text: string) =>
+    holdSpot(view, 'a', { pos: startOf(view, text), x: 0, y: 0, pageLeft: -90, pageRight: 700 })
+  const lines = (view: View) => view.state.doc.childCount
+
+  it.each<[string, (view: View) => void]>([
+    [
+      'deleted',
+      (view) => {
+        const start = startOf(view, 'Bieter')
+        view.dispatch(view.state.tr.delete(start - 1, start + 'Der Bieter erklärt'.length + 1))
+      },
+    ],
+    [
+      'joined to the one above',
+      (view) => {
+        const start = startOf(view, 'Bieter')
+        view.dispatch(view.state.tr.join(start - 1))
+      },
+    ],
+    [
+      'typed over with its neighbours',
+      (view) => view.dispatch(view.state.tr.insertText('x', 1, startOf(view, 'Unten') + 2)),
+    ],
+  ])(
+    'is gone once its line is %s: nothing is put in, and the host hears so',
+    async (_how, edit) => {
+      const { view } = await open(LINES)
+      hold(view, 'Bieter')
+      edit(view)
+      const before = lines(view)
+      expect(pasteSignature(view, 'a', IMAGE)).toBe(false)
+      expect(lines(view)).toBe(before)
+      expect(picturesIn(view)).toEqual([])
+    },
+  )
+
+  it('does not stop the next revision from opening once its line is gone', async () => {
+    const { editor, view } = await open(LINES)
+    hold(view, 'Bieter')
+    const start = startOf(view, 'Bieter')
+    view.dispatch(view.state.tr.delete(start - 1, start + 'Der Bieter erklärt'.length + 1))
+    const next = await parseDocx(await buildDocx({ bodyXml: p(run('Neue Fassung')) }))
+    editor.commands.setContent(blocksToPmDoc(next.blocks) as never)
+    expect(view.state.doc.textContent).toBe('Neue Fassung')
+  })
+
+  it("stays when the line's text is replaced or its format changes", async () => {
+    const { view } = await open(LINES)
+    hold(view, 'Bieter')
+    const start = startOf(view, 'Bieter')
+    view.dispatch(view.state.tr.insertText('Der Kunde', start, start + 'Der Bieter'.length))
+    const { attrs } = view.state.doc.resolve(start).parent
+    view.dispatch(view.state.tr.setNodeMarkup(start - 1, undefined, { ...attrs, align: 'center' }))
+    expect(pasteSignature(view, 'a', IMAGE)).toBe(true)
+    expect(picturesIn(view)).toMatchObject([{ pos: start, paragraph: 'Der Kunde erklärt' }])
+  })
+
+  it('stays at the start of its line when text is typed there', async () => {
+    const { view } = await open(LINES)
+    hold(view, 'Bieter')
+    const start = startOf(view, 'Bieter')
+    view.dispatch(view.state.tr.insertText('Hiermit: ', start))
+    pasteSignature(view, 'a', IMAGE)
+    expect(picturesIn(view)).toMatchObject([{ pos: start }])
+  })
+
+  // The break: the first part of a long document replaces the open one before the rest follows, so a place further
+  // down found no paragraph and was dropped.
+  it('waits for the rest of a long document that opens in parts, whatever is typed meanwhile', async () => {
+    const long = Array.from({ length: 300 }, (_, index) => p(run(`Zeile ${index}.`))).join('')
+    const { editor, view } = await open(long)
+    hold(view, 'Zeile 280.')
+    const { blocks } = await parseDocx(await buildDocx({ bodyXml: long }))
+    const parts: Array<() => void> = []
+    setContentPhased(
+      {
+        setContent: (doc) => editor.commands.setContent(doc as never),
+        appendNodes: (nodes) => appendStreamedNodes(editor, nodes),
+        isDestroyed: () => false,
+        resetHistory: () => {},
+        setLoading: () => {},
+        getDirty: () => false,
+        setDirty: () => {},
+      },
+      blocksToPmDoc(blocks),
+      (part) => parts.push(part),
+    )
+    expect(pasteSignature(view, 'unknown', IMAGE)).toBe(false)
+    view.dispatch(view.state.tr.split(3))
+    while (parts.length > 0) parts.shift()?.()
+    expect(pasteSignature(view, 'a', IMAGE)).toBe(true)
+    expect(picturesIn(view)).toMatchObject([{ paragraph: 'Zeile 280.' }])
+  })
+
+  it('is let go when the host calls the signature off', async () => {
+    const { view } = await open(LINES)
+    hold(view, 'Bieter')
+    releaseSpot(view, 'a')
+    expect(pasteSignature(view, 'a', IMAGE)).toBe(false)
+  })
+})
+
+describe('the paragraph a signature is anchored to', () => {
+  /** lays the lines out on two pages: each at its `top`, the page ending at y = 500, in a gap from 480 to 560 */
+  function onTwoPages(view: View, tops: number[], hit: number) {
+    const starts: number[] = []
+    view.state.doc.forEach((node, pos) => {
+      if (node.isTextblock) starts.push(pos + 1)
+    })
+    vi.spyOn(view, 'posAtCoords').mockReturnValue({ pos: hit, inside: -1 })
+    vi.spyOn(view, 'coordsAtPos').mockImplementation((pos) => {
+      const line = starts.findLastIndex((start) => start <= pos)
+      return { left: 100, right: 100, top: tops[line], bottom: tops[line] + 16 }
+    })
+    const gap = document.createElement('div')
+    gap.className = 'page-gap'
+    gap.style.setProperty('--gap-mb', '20px')
+    gap.getBoundingClientRect = () => new DOMRect(0, 480, 700, 80)
+    vi.spyOn(view.dom, 'querySelectorAll').mockReturnValue([gap] as never)
+    return starts
+  }
+
+  it('is the one on the page of the click, also when the nearest one below is on the next page', async () => {
+    const { view } = await open(p(run('Seite eins')) + p(run('Seite zwei')))
+    const [first, second] = onTwoPages(view, [300, 600], startOf(view, 'zwei'))
+    expect(spotAt(view, 400, 490)).toMatchObject({ pos: first, y: 190 })
+    expect(spotAt(view, 400, 540)).toMatchObject({ pos: second, y: -60 })
   })
 })

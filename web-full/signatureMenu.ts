@@ -7,9 +7,10 @@ import {
   signaturePartAt,
 } from '../apps/docs/src/renderer/editor/signature-picture'
 import type { EditorToHost } from './embed-protocol'
+import { holdSpot, type Spot } from './heldSpots'
 import { signedFieldOf } from './signatureControls'
 import { signatureNames } from './signatureNames'
-import { holdSpot, removePastedSignature, spotAt, type Spot } from './signaturePaste'
+import { removePastedSignature, spotAt } from './signaturePaste'
 
 type Entry = { label: string; run: () => void }
 type OpenMenu = { x: number; y: number }
