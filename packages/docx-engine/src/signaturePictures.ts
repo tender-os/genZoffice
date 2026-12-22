@@ -12,6 +12,7 @@ import { decodeEntities } from './parse-xml-text'
 import {
   isVoundSignatureDrawing,
   signatureDrawingId,
+  VOUND_SIGNATURE_NAME,
   withPlaceOf,
 } from './repositionAnchoredPicture'
 import { wtTextOf } from './text-patch'
@@ -213,6 +214,18 @@ export function withParagraphSignatures(
   })
   return out
 }
+
+/** the paragraph XML without VOUND's signatures */
+export const withoutSignatures = (paraXml: string) =>
+  paraXml.includes(VOUND_SIGNATURE_NAME)
+    ? withParagraphSignatures(
+        paraXml,
+        [],
+        signaturesOf(paraXml).flatMap(
+          ({ start, end }) => signatureDrawingId(paraXml.slice(start, end)) ?? [],
+        ),
+      )
+    : paraXml
 
 /** What the editor shows of a table cell: the runs of each of the cell's own paragraphs, null for one it does not
  *  show, and the drawing ids of the signatures the parser gave it there. */

@@ -10,6 +10,7 @@ import { ommlFragmentsOf, ommlToLatex, ommlToMathML } from './math'
 import { splitXmlChildren } from './generate'
 import { NOTE_PART_PATH, parseNotesXml, type NoteParagraphReader } from './notes'
 import { isVoundSignatureDrawing } from './repositionAnchoredPicture'
+import { withoutSignatures } from './signaturePictures'
 import { scanBody, type BodyElement } from './scan'
 import {
   hfReferenceRId,
@@ -1051,6 +1052,17 @@ async function buildBlock(
     return { ...base, type: 'passthrough', label: el.name, previewText: '' }
   }
 
+  // Vound fork: VOUND's signatures float over the text, so a line stays the one it is without them: a line to type
+  // into, whose signatures the reviewer can move and remove
+  const unsigned = withoutSignatures(xml)
+  if (unsigned !== xml) {
+    const block = await buildBlock(el, index, unsigned, ctx, zoteroField)
+    if (block.type !== 'passthrough' && block.type !== 'image') {
+      await resolveBlipMedia(xml, ctx)
+      return buildTextParagraph(base, xml, ctx, true, el.start, zoteroField)
+    }
+  }
+
   // Feature-detect on XML with mc:Fallback stripped: Word pairs every modern
   // DrawingML shape (mc:Choice) with a legacy VML twin (<mc:Fallback><w:pict>),
   // so matching the raw bytes would misclassify every decorated paragraph as an
@@ -1103,12 +1115,8 @@ async function buildBlock(
   // the text instead of silently dropping it behind an image block.
   // Non-field drawing paragraphs take the drawing branch below, which keeps
   // mixed text + inline-image paragraphs editable.
-  // Vound fork: so do VOUND's signatures over an empty form field, which stays a line to type into
-  const ownDrawings = topLevelDrawings(detect)
-  const onlySignatures = ownDrawings.length > 0 && ownDrawings.every(isVoundSignatureDrawing)
   if (
     hasFields &&
-    !onlySignatures &&
     detect.includes('<w:drawing') &&
     !detect.includes('<c:chart') &&
     !detect.includes('r:dm=') &&
@@ -1498,12 +1506,6 @@ async function buildBlock(
           previewText: canvas.shapes.flatMap((s) => s.texts ?? []).join('\n'),
         }
       }
-    }
-    // Vound fork: a paragraph that holds nothing but VOUND's signatures (one pasted on an empty line) stays a
-    // paragraph with run pictures: as an image block the reviewer could not move or remove them as signatures
-    if (onlySignatures && !detect.includes('<w:pict')) {
-      await resolveBlipMedia(detect, ctx)
-      return buildTextParagraph(base, xml, ctx, true, el.start)
     }
     const image = await extractImage(detect, ctx)
     // wps shapes would vanish on the plain-paragraph and single-image paths:

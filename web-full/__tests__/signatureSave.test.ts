@@ -296,11 +296,17 @@ describe('a line that differs from the file only by a signature', () => {
   })
 })
 
-describe('a line without text that holds a signature', () => {
-  // The break: such a line opened as a plain picture, so its form field and the signature's handles were gone.
+// The break: the signature decided what kind of block its line opened as. One with an empty form field became a plain
+// picture and one with a drawn rule a text box, so their text could not be edited and the signature not be moved.
+describe('a line that holds a signature', () => {
+  const rule =
+    '<w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="2" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/>' +
+    '<wp:positionH relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>3652520</wp:posOffset></wp:positionV><wp:extent cx="359410" cy="0"/><wp:wrapNone/><wp:docPr id="98" name="Falzmarke"/>' +
+    '<a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:cNvCnPr/><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="359410" cy="0"/></a:xfrm><a:prstGeom prst="straightConnector1"><a:avLst/></a:prstGeom><a:noFill/><a:ln w="3810"/></wps:spPr><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice></mc:AlternateContent></w:r>'
   it.each([
     ['an empty form field', p(formText('     ')), '     '],
     ['nothing else', p(''), ''],
+    ['a drawn rule beside its text', p(rule + run('Aufkleber')), 'Aufkleber'],
   ])('opens again as the line it was, with %s', async (_case, line, text) => {
     const doc = await open(p(run('Name')) + line + p(run('Ende')))
     pasteAt(doc.view, paragraphStart(doc.view, text))
