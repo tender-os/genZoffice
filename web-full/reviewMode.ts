@@ -30,6 +30,7 @@ import {
 import { undoCaretKey, undoCaretPlugin } from './undoCaret'
 import { mountFieldChip } from './fieldChip'
 import { mountSignatureControls } from './signatureControls'
+import { pasteBesideSignature, signatureCaretKey, signatureCaretPlugin } from './signatureCaret'
 import { signaturePasteKey, signaturePastePlugin } from './signaturePaste'
 import { mountTouchHold } from './touchHold'
 import { fieldRingKey, fieldRingPlugin } from './fieldRing'
@@ -44,7 +45,8 @@ export const reviewModeKey = new PluginKey('voundReviewMode')
 
 /** Plain text at the selection; insertText keeps the stored marks or those at the insertion point. */
 function insertPlainText(view: EditorView, text: string) {
-  if (text) view.dispatch(view.state.tr.insertText(text).scrollIntoView())
+  const { state } = view
+  if (text) view.dispatch(pasteBesideSignature(state, text) ?? state.tr.insertText(text).scrollIntoView())
   return true
 }
 
@@ -152,6 +154,7 @@ export function enterReviewMode(editor: Editor, post: (msg: EditorToHost) => voi
   window.addEventListener('keydown', blockShortcut, true)
   if (!reviewModeKey.get(editor.state)) editor.registerPlugin(createReviewModePlugin(editor.storage.listNumbering), first)
   if (!formTextKey.get(editor.state)) editor.registerPlugin(formTextPlugin, first)
+  if (!signatureCaretKey.get(editor.state)) editor.registerPlugin(signatureCaretPlugin, first)
   if (!filledFieldHighlightKey.get(editor.state)) editor.registerPlugin(filledFieldHighlightPlugin)
   if (!undoCaretKey.get(editor.state)) editor.registerPlugin(undoCaretPlugin)
   if (!fieldReportingKey.get(editor.state)) editor.registerPlugin(fieldReportingPlugin(post), first)
@@ -182,6 +185,7 @@ export function leaveReviewMode(editor: Editor): void {
   window.removeEventListener('keydown', blockShortcut, true)
   if (reviewModeKey.get(editor.state)) editor.unregisterPlugin(reviewModeKey)
   if (formTextKey.get(editor.state)) editor.unregisterPlugin(formTextKey)
+  if (signatureCaretKey.get(editor.state)) editor.unregisterPlugin(signatureCaretKey)
   if (filledFieldHighlightKey.get(editor.state)) editor.unregisterPlugin(filledFieldHighlightKey)
   if (undoCaretKey.get(editor.state)) editor.unregisterPlugin(undoCaretKey)
   if (fieldReportingKey.get(editor.state)) editor.unregisterPlugin(fieldReportingKey)
