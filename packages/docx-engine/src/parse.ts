@@ -1497,7 +1497,9 @@ async function buildBlock(
     }
     // Vound fork: a paragraph that holds nothing but VOUND's signatures (one pasted on an empty line) stays a
     // paragraph with run pictures: as an image block the reviewer could not move or remove them as signatures
-    if (topLevelDrawings(detect).every(isVoundSignatureDrawing) && !detect.includes('<w:pict')) {
+    const ownDrawings = topLevelDrawings(detect)
+    const onlySignatures = ownDrawings.length > 0 && ownDrawings.every(isVoundSignatureDrawing)
+    if (onlySignatures && !detect.includes('<w:pict')) {
       await resolveBlipMedia(detect, ctx)
       return buildTextParagraph(base, xml, ctx, true, el.start)
     }
