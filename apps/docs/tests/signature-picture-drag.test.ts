@@ -111,6 +111,53 @@ describe('the signature picture in the editor', () => {
     editor.destroy()
   })
 
+  describe('under a finger', () => {
+    const finger = (target: EventTarget, type: string, x: number, y: number, pointerId = 1) =>
+      target.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          clientX: x,
+          clientY: y,
+          pointerId,
+          pointerType: 'touch',
+          isPrimary: pointerId === 1,
+        }),
+      )
+
+    it('follows the finger that took it, not a second one on the page', async () => {
+      const { editor } = await openDoc(bodyParagraph())
+      const { pos, img } = pictureOf(editor)
+      finger(img, 'pointerdown', 100, 100)
+      finger(window, 'pointermove', 120, 100)
+      finger(window, 'pointermove', 600, 800, 2)
+      expect(img.style.marginLeft).toBe('20px')
+      finger(window, 'pointerup', 600, 800, 2)
+      finger(window, 'pointercancel', 600, 800, 2)
+      finger(window, 'pointermove', 140, 100)
+      finger(window, 'pointerup', 140, 100)
+      expect(editor.state.doc.nodeAt(pos)?.attrs.offsetXEmu).toBe(40 * EMU_PER_PX)
+      editor.destroy()
+    })
+
+    it('stays where it is once the menu opened for the held finger', async () => {
+      const { editor } = await openDoc(bodyParagraph())
+      const { pos, img } = pictureOf(editor)
+      document.body.append(editor.view.dom)
+      finger(img, 'pointerdown', 100, 100)
+      finger(window, 'pointermove', 104, 100)
+      img.dispatchEvent(
+        new MouseEvent('contextmenu', { bubbles: true, clientX: 104, clientY: 100 }),
+      )
+      finger(window, 'pointermove', 140, 100)
+      expect(img.style.marginLeft).toBe('')
+      finger(window, 'pointerup', 140, 100)
+      expect(editor.state.doc.nodeAt(pos)?.attrs.offsetXEmu).toBe(0)
+      editor.destroy()
+    })
+  })
+
   it('resizes it from a corner keeping the aspect, and saves the extent', async () => {
     const { editor, save } = await openDoc(bodyParagraph())
     const { pos, anchor } = pictureOf(editor)

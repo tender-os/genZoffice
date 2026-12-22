@@ -269,44 +269,52 @@ const covers = (element: Element, x: number, y: number) => {
   )
 }
 
-/** the part of a signature picture under the point, the topmost first: a corner handle, the frame, the picture */
+/** the part of a signature picture under the point: a corner handle, the frame or the picture. All stack at one
+ *  level, so the last one in the page is drawn on top. */
 export function signaturePartAt(view: EditorView, x: number, y: number) {
-  for (const anchor of view.dom.querySelectorAll('.vound-signature')) {
-    const parts = anchor.querySelectorAll(`.${HANDLE_CLASS}, .${FRAME_CLASS}, img`)
-    const part = [...parts].find((candidate) => covers(candidate, x, y))
-    if (part) return part
-  }
-  return null
+  const parts = view.dom.querySelectorAll(
+    `.vound-signature :is(.${HANDLE_CLASS}, .${FRAME_CLASS}, img)`,
+  )
+  return [...parts].reverse().find((part) => covers(part, x, y)) ?? null
 }
 
-/** Passes a press on a block drawn over the signature picture to the picture; a press beside the picture stays
- *  with the block */
+/** Passes a press on a block drawn over the signature picture, with the mouse, a finger or a pen, to the picture; a
+ *  press beside the picture stays with the block */
 function reachUnderDrawnBlocks(view: EditorView) {
-  const onPress = (event: MouseEvent) => {
-    const target = event.target
-    if (event.button !== 0 || !(target instanceof Element)) return
+  const coveredPart = (target: EventTarget | null, point: { clientX: number; clientY: number }) => {
+    if (!(target instanceof Element)) return null
     // the picture's own press, passed on or not, is already where it belongs
-    if (target.closest('.vound-signature') || !target.closest(DRAWN_OVER_PICTURE)) return
-    const part = signaturePartAt(view, event.clientX, event.clientY)
+    if (target.closest('.vound-signature') || !target.closest(DRAWN_OVER_PICTURE)) return null
+    return signaturePartAt(view, point.clientX, point.clientY)
+  }
+  const passOn = (event: MouseEvent, copy: () => MouseEvent) => {
+    const part = event.button === 0 && coveredPart(event.target, event)
     if (!part) return
     event.preventDefault()
     event.stopPropagation()
-    const { clientX, clientY, screenX, screenY } = event
-    part.dispatchEvent(
-      new MouseEvent('mousedown', {
-        bubbles: true,
-        cancelable: true,
-        button: 0,
-        clientX,
-        clientY,
-        screenX,
-        screenY,
-      }),
-    )
+    part.dispatchEvent(copy())
+  }
+  const onMouse = (event: MouseEvent) => passOn(event, () => new MouseEvent(event.type, event))
+  const onPointer = (event: PointerEvent) => {
+    // the mouse is followed by its own events
+    if (event.pointerType !== 'mouse') passOn(event, () => new PointerEvent(event.type, event))
+  }
+  // the picture keeps a finger from scrolling the page (styles.css touch-action), the block over it does not
+  const onTouch = (event: TouchEvent) => {
+    if (event.touches.length === 1 && coveredPart(event.target, event.touches[0]))
+      event.preventDefault()
   }
   const doc = view.dom.ownerDocument
-  doc.addEventListener('mousedown', onPress, true)
-  return { destroy: () => doc.removeEventListener('mousedown', onPress, true) }
+  doc.addEventListener('mousedown', onMouse, true)
+  doc.addEventListener('pointerdown', onPointer, true)
+  doc.addEventListener('touchstart', onTouch, { capture: true, passive: false })
+  return {
+    destroy: () => {
+      doc.removeEventListener('mousedown', onMouse, true)
+      doc.removeEventListener('pointerdown', onPointer, true)
+      doc.removeEventListener('touchstart', onTouch, true)
+    },
+  }
 }
 
 /** lets go of the table's column grip, which the pointer armed at a cell's side */
@@ -363,19 +371,30 @@ export function signaturePicturePlugin(): Plugin {
         dy: (e.clientY - startY) / zoom,
       })
     const { move, end } = DRAG_EVENTS[events]
-    const onMove = (e: MouseEvent) => preview([img, frame], start, placeAt(e))
+    // a second finger on the page moves nothing and ends nothing
+    const isOtherFinger = (e: MouseEvent) =>
+      event instanceof PointerEvent && e instanceof PointerEvent && e.pointerId !== event.pointerId
+    const onMove = (e: MouseEvent) => {
+      if (!isOtherFinger(e)) preview([img, frame], start, placeAt(e))
+    }
     const stop = () => {
       pressed = false
       window.removeEventListener(move, onMove)
       window.removeEventListener(end, onUp)
-      window.removeEventListener('pointercancel', stop)
+      window.removeEventListener('pointercancel', onTakenOver)
+      window.removeEventListener('contextmenu', stop, true)
       ;[img, frame].forEach((element, i) => {
         const prior = priorStyles[i]
         if (prior === null) element.removeAttribute('style')
         else element.setAttribute('style', prior)
       })
     }
+    // the browser took the touch over: nothing moves
+    const onTakenOver = (e: PointerEvent) => {
+      if (!isOtherFinger(e)) stop()
+    }
     const onUp = (e: MouseEvent) => {
+      if (isOtherFinger(e)) return
       stop()
       const moved =
         Math.abs(e.clientX - startX) / zoom >= DRAG_THRESHOLD_PX ||
@@ -388,8 +407,9 @@ export function signaturePicturePlugin(): Plugin {
     pressed = true
     window.addEventListener(move, onMove)
     window.addEventListener(end, onUp)
-    // the browser took the touch over: nothing moves
-    window.addEventListener('pointercancel', stop)
+    window.addEventListener('pointercancel', onTakenOver)
+    // the menu a held finger or a right-click opens: the press was for it
+    window.addEventListener('contextmenu', stop, true)
     return true
   }
 

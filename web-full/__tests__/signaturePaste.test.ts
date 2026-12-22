@@ -336,6 +336,20 @@ describe('the signature entries of the context menu', () => {
   })
 })
 
+describe('two signatures over each other', () => {
+  it('loses the upper one to the menu, the one the reviewer sees', async () => {
+    const { view, post } = await open(p(run('Oben')) + p(run('Unten')))
+    setSignatureNames({ insert: 'Hier', remove: 'Weg' })
+    pasteAt(view, 'Oben')
+    pasteAt(view, 'Unten')
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(300, 300, 200, 80),
+    )
+    signatureEntries(view, { x: 400, y: 340 }, post)[0].run()
+    expect(picturesIn(view)).toMatchObject([{ paragraph: 'Oben' }])
+  })
+})
+
 describe('the place held for a signature', () => {
   const LINES = p(run('Oben')) + p(run('Der Bieter erklärt')) + p(run('Unten'))
   const hold = (view: View, text: string) =>
