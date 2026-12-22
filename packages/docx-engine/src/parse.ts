@@ -9,6 +9,7 @@ import { isTiffMime, tiffToDataUrlAsync } from './tiff'
 import { ommlFragmentsOf, ommlToLatex, ommlToMathML } from './math'
 import { splitXmlChildren } from './generate'
 import { NOTE_PART_PATH, parseNotesXml, type NoteParagraphReader } from './notes'
+import { isVoundSignatureDrawing } from './repositionAnchoredPicture'
 import { scanBody, type BodyElement } from './scan'
 import {
   hfReferenceRId,
@@ -1493,6 +1494,12 @@ async function buildBlock(
           previewText: canvas.shapes.flatMap((s) => s.texts ?? []).join('\n'),
         }
       }
+    }
+    // Vound fork: a paragraph that holds nothing but VOUND's signatures (one pasted on an empty line) stays a
+    // paragraph with run pictures: as an image block the reviewer could not move or remove them as signatures
+    if (topLevelDrawings(detect).every(isVoundSignatureDrawing) && !detect.includes('<w:pict')) {
+      await resolveBlipMedia(detect, ctx)
+      return buildTextParagraph(base, xml, ctx, true, el.start)
     }
     const image = await extractImage(detect, ctx)
     // wps shapes would vanish on the plain-paragraph and single-image paths:
@@ -5947,11 +5954,14 @@ function extractCell(
       if (pXml.includes('<wp:anchor') || /<w:pict[\s>]/.test(pXml)) {
         // two or more pictures anchored in one cell paragraph sit at their own
         // offsets (side by side in Word); as run images they would float one
-        // below the other and grow the row
+        // below the other and grow the row. Vound fork: not VOUND's signatures, which float over the text as run
+        // images and stay movable there, however many a cell holds
+        const signatures = topLevelDrawings(pXml).filter(isVoundSignatureDrawing)
+        const boxXml = signatures.reduce((rest, frag) => rest.split(frag).join(''), pXml)
         const pictures =
-          topLevelDrawings(pXml).filter((f) => f.includes('<wp:anchor') && f.includes('<pic:pic'))
+          topLevelDrawings(boxXml).filter((f) => f.includes('<wp:anchor') && f.includes('<pic:pic'))
             .length >= 2
-        const boxes = extractTextboxes(pXml, ctx, { shapes: true, pictures, docOffset })
+        const boxes = extractTextboxes(boxXml, ctx, { shapes: true, pictures, docOffset })
         if (boxes.length > 0) {
           cell.anchoredBoxes = [...(cell.anchoredBoxes ?? []), ...boxes]
           // positionV relativeFrom="paragraph" measures from the anchor
@@ -5967,6 +5977,7 @@ function extractCell(
             let txml = pXml
             for (const frag of topLevelDrawings(txml)) {
               // a lone anchored picture is no shape box: it stays on the run-image path
+              if (isVoundSignatureDrawing(frag)) continue
               if (frag.includes('<wp:anchor') && (pictures || !frag.includes('<pic:pic'))) {
                 txml = txml.split(frag).join('')
               }

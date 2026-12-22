@@ -11,9 +11,12 @@ export {
 } from './font-table'
 export { decodeEntities } from './parse-xml-text'
 export {
+  isPastedSignatureDrawing,
   isVoundSignatureDrawing,
+  PASTED_SIGNATURE_TITLE,
   repositionAnchoredPictureXml,
   VOUND_SIGNATURE_NAME,
+  withoutDeletedSignatures,
   withSignaturePlaces,
   type AnchoredPicturePlace,
 } from './repositionAnchoredPicture'

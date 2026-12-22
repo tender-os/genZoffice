@@ -29,8 +29,8 @@ import {
   isNewSignatureDrawing,
   isVoundSignatureDrawing,
   repositionAnchoredPictureXml,
-  VOUND_SIGNATURE_NAME,
   withNewTableSignaturePictures,
+  withoutDeletedSignatures,
   withSignaturePlaces,
   type AnchoredPicturePlace,
   resizeInlinePictureXml,
@@ -1471,15 +1471,14 @@ export function tableStructureSignature(table: PmNode): string {
 function inlineFormattingSignature(content: PmNode[] | undefined): string[] {
   const styles: string[] = []
   for (const node of content ?? []) {
-    // Vound fork: a signature picture the reviewer signed with since the last save is added in place
+    // Vound fork: VOUND's signature picture is added, moved, resized and deleted in place
     // (patchSignaturePictures), which keeps the table's fields
-    if (node.type === 'docInlineImage' && isNewSignatureDrawing(String(node.attrs?.xml ?? '')))
+    if (node.type === 'docInlineImage' && isVoundSignatureDrawing(String(node.attrs?.xml ?? '')))
       continue
     // the schema re-sorts marks by rank on load, so the parse-side order must not count
     // a picture adds no text, so one placed next to another must count on its
     // own, and a resized one must regenerate the cell (its drawing carries the
-    // size). VOUND's signature picture is moved and resized in place instead
-    // (patchSignaturePictures), which keeps the table's fields.
+    // size)
     const atom = node.type === 'docInlineImage'
     const style =
       node.type === 'text'
@@ -1489,11 +1488,7 @@ function inlineFormattingSignature(content: PmNode[] | undefined): string[] {
               .map((mark) => [mark.type, mark.attrs ?? null]),
           )
         : atom
-          ? JSON.stringify(
-              isVoundSignatureDrawing(String(node.attrs?.xml ?? ''))
-                ? [node.type, VOUND_SIGNATURE_NAME]
-                : [node.type, node.attrs?.widthPx ?? null, node.attrs?.heightPx ?? null],
-            )
+          ? JSON.stringify([node.type, node.attrs?.widthPx ?? null, node.attrs?.heightPx ?? null])
           : node.type
     if (atom || styles[styles.length - 1] !== style) styles.push(style)
   }
@@ -2493,6 +2488,7 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
                   ? patchTableCellTexts(original.originalXml, tableTexts)
                   : original.originalXml,
                 node,
+                original,
               )
             : null
         if (keptXml !== null && keptXml !== original.originalXml) {
@@ -3883,10 +3879,11 @@ function signaturePictureXml(xml: string, node: PmNode): string {
   return place ? repositionAnchoredPictureXml(xml, place) : xml
 }
 
-/** The table's XML with each signature picture the reviewer moved or resized at its new place; the rest of the
- *  XML stays as it is, so the table's fields and controls stay too. Null when a moved picture is not found
+/** The table's XML with each signature picture the reviewer moved or resized at its new place, and without those
+ *  they deleted; the rest of the XML stays as it is, so the table's fields and controls stay too. Null when a moved picture is not found
  *  once in the XML. */
-function patchSignaturePictures(tableXml: string, table: PmNode): string | null {
+function patchSignaturePictures(tableXml: string, table: PmNode, original: Block): string | null {
+  const left: string[] = []
   const moved: string[] = []
   const paragraphs: Run[][] = []
   const visit = (node: PmNode) => {
@@ -3901,10 +3898,12 @@ function patchSignaturePictures(tableXml: string, table: PmNode): string | null 
       isNewSignatureDrawing(xml)
     )
       return
+    left.push(xml)
     const placed = signaturePictureXml(xml, node)
     if (placed !== xml) moved.push(placed)
   }
   visit(table)
+  tableXml = withoutDeletedSignatures(tableXml, original, left)
   tableXml = withNewTableSignaturePictures(tableXml, paragraphs)
   return moved.length === 0 ? tableXml : withSignaturePlaces(tableXml, moved)
 }

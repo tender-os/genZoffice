@@ -6,24 +6,26 @@
 // reviewer waited for that save and the server's render before the picture showed. A field whose text does not hold
 // the name once (a line another field filled, an empty field signed without a line) gets the picture at its start:
 // the reviewer moves it where it belongs. One undoable step, written as the host's, so it reports no field edit.
-import { isVoundSignatureDrawing, VOUND_SIGNATURE_NAME } from '@genoffice/docx-engine'
-import type { Node as PmNode } from '@tiptap/pm/model'
+import { PASTED_SIGNATURE_TITLE, VOUND_SIGNATURE_NAME } from '@genoffice/docx-engine'
+import type { Node as PmNode, Schema } from '@tiptap/pm/model'
 import type { EditorView } from '@tiptap/pm/view'
 import { nextSignaturePictureToken } from '../apps/docs/src/renderer/editor/convert'
+import { isPastedSignature, isVoundSignature } from '../apps/docs/src/renderer/editor/signature-picture'
 import type { BlockRef } from './embed-protocol'
 import { fieldTextPlace, HOST_WRITE_META } from './fieldWrite'
 import { locateBlock } from './markers'
 
-export type SignatureInsert = {
+/** the signer's picture at the size the host gives it */
+export type SignatureImage = { png: ArrayBuffer; widthEmu: number; heightEmu: number }
+export type SignatureInsert = SignatureImage & {
   block: BlockRef
   /** the signer's name as the field shows it; the picture goes in front of its first character */
   name: string
-  png: ArrayBuffer
-  widthEmu: number
-  heightEmu: number
 }
+/** where a picture sits from the character it is anchored to, and whether it belongs to no field */
+type PicturePlace = { offsetXEmu: number; offsetYEmu: number; pasted: boolean }
 
-const EMU_PER_PX = 9525
+export const EMU_PER_PX = 9525
 /** pixels to two places, as the parser gives a picture's size */
 const pxOf = (emu: number) => Math.round((emu / EMU_PER_PX) * 100) / 100
 const NS = {
@@ -35,14 +37,14 @@ const NS = {
 
 /** The fill's drawing, with the picture's relationship and ids left to the save (resolveNewPictures). It declares
  *  each namespace it uses, so it stands in a document whose root declares none of them. */
-const signatureDrawingXml = (token: string, cx: number, cy: number) =>
+const signatureDrawingXml = (token: string, cx: number, cy: number, place: PicturePlace) =>
   '<w:drawing>' +
   `<wp:anchor xmlns:wp="${NS.wp}" distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="251659264" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1">` +
   '<wp:simplePos x="0" y="0"/>' +
-  '<wp:positionH relativeFrom="character"><wp:posOffset>0</wp:posOffset></wp:positionH>' +
-  `<wp:positionV relativeFrom="line"><wp:posOffset>${-cy}</wp:posOffset></wp:positionV>` +
+  `<wp:positionH relativeFrom="character"><wp:posOffset>${place.offsetXEmu}</wp:posOffset></wp:positionH>` +
+  `<wp:positionV relativeFrom="line"><wp:posOffset>${place.offsetYEmu}</wp:posOffset></wp:positionV>` +
   `<wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/>` +
-  `<wp:docPr id="${token}" name="${VOUND_SIGNATURE_NAME}" descr="Unterschrift"/>` +
+  `<wp:docPr id="${token}" name="${VOUND_SIGNATURE_NAME}" descr="Unterschrift"${place.pasted ? ` title="${PASTED_SIGNATURE_TITLE}"` : ''}/>` +
   `<wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="${NS.a}" noChangeAspect="1"/></wp:cNvGraphicFramePr>` +
   `<a:graphic xmlns:a="${NS.a}"><a:graphicData uri="${NS.pic}">` +
   `<pic:pic xmlns:pic="${NS.pic}"><pic:nvPicPr><pic:cNvPr id="${token}" name="${VOUND_SIGNATURE_NAME}"/><pic:cNvPicPr/></pic:nvPicPr>` +
@@ -57,17 +59,17 @@ function pngDataUrl(png: ArrayBuffer) {
 }
 
 /** the attributes the parser gives the fill's signature picture (convert.ts runsToNodes) */
-function signatureAttrs(insert: SignatureInsert) {
-  const cx = Math.round(insert.widthEmu)
-  const cy = Math.round(insert.heightEmu)
+function signatureAttrs(image: SignatureImage, place: PicturePlace) {
+  const cx = Math.round(image.widthEmu)
+  const cy = Math.round(image.heightEmu)
   return {
-    dataUrl: pngDataUrl(insert.png),
+    dataUrl: pngDataUrl(image.png),
     widthPx: pxOf(cx),
     heightPx: pxOf(cy),
-    xml: signatureDrawingXml(nextSignaturePictureToken(), cx, cy),
+    xml: signatureDrawingXml(nextSignaturePictureToken(), cx, cy, place),
     wrap: 'front',
-    offsetXEmu: 0,
-    offsetYEmu: -cy,
+    offsetXEmu: place.offsetXEmu,
+    offsetYEmu: place.offsetYEmu,
     relV: 'line',
     relH: null,
     wrapDistTopEmu: 0,
@@ -78,12 +80,16 @@ function signatureAttrs(insert: SignatureInsert) {
   }
 }
 
+/** a new signature picture for the document, written into the file by the next save */
+export const signaturePicture = (schema: Schema, image: SignatureImage, place: PicturePlace) =>
+  schema.nodes.docInlineImage.create(signatureAttrs(image, place))
+
 /** the marks of a legacy field's text, inside which Word drops a picture */
 const FIELD_MARKS = new Set(['formTextField', 'instrField'])
 
 /** `at`, or the start of the legacy field whose text runs across it: the save writes the picture in front of such a
  *  field (packages/docx-engine/src/newSignaturePicture.ts), so the editor shows it there from the start */
-function outsideField(doc: PmNode, at: number) {
+export function outsideField(doc: PmNode, at: number) {
   const $at = doc.resolve(at)
   const field = $at.nodeAfter?.marks.find((mark) => FIELD_MARKS.has(mark.type.name))
   if (!field || !$at.nodeBefore || !field.isInSet($at.nodeBefore.marks)) return at
@@ -116,22 +122,22 @@ function pictureAt(doc: PmNode, block: { node: PmNode; pos: number }, insert: Si
 }
 
 /** Puts the signature picture in front of the name in the block, or at the block's start when the name is not there
- *  once; false only when the block is not found. A block that already shows a signature picture keeps it, and true
- *  says the field is signed. */
+ *  once; false only when the block is not found. A block that already shows its signature picture keeps it, and
+ *  true says the field is signed; one pasted there (signaturePaste.ts) is not the field's. */
 export function insertSignaturePicture(view: EditorView, insert: SignatureInsert): boolean {
   const { doc } = view.state
   const block = locateBlock(doc, insert.block)
   if (!block) return false
   let signed = false
   block.node.descendants((node) => {
-    signed ||=
-      node.type.name === 'docInlineImage' && isVoundSignatureDrawing(String(node.attrs.xml ?? ''))
+    signed ||= isVoundSignature(node) && !isPastedSignature(node)
     return !signed
   })
   if (signed) return true
   const at = pictureAt(doc, block, insert)
   if (at === null) return false
-  const picture = view.state.schema.nodes.docInlineImage.create(signatureAttrs(insert))
+  const above = { offsetXEmu: 0, offsetYEmu: -Math.round(insert.heightEmu), pasted: false }
+  const picture = signaturePicture(view.state.schema, insert, above)
   view.dispatch(view.state.tr.insert(at, picture).setMeta(HOST_WRITE_META, true))
   return true
 }

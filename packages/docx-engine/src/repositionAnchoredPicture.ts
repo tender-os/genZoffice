@@ -9,6 +9,14 @@ export const isVoundSignatureDrawing = (xml: string) =>
   /<wp:anchor[\s>]/.test(xml) &&
   new RegExp(`<wp:docPr\\b[^>]*\\bname="${VOUND_SIGNATURE_NAME}"`).test(xml)
 
+/** the wp:docPr title of a signature the reviewer pasted anywhere in the document: it belongs to no field */
+export const PASTED_SIGNATURE_TITLE = 'VoundPasted'
+
+/** whether `xml` is a signature picture the reviewer pasted anywhere, not a field's own */
+export const isPastedSignatureDrawing = (xml: string) =>
+  isVoundSignatureDrawing(xml) &&
+  new RegExp(`<wp:docPr\\b[^>]*\\btitle="${PASTED_SIGNATURE_TITLE}"`).test(xml)
+
 export interface AnchoredPicturePlace {
   offsetXEmu: number
   offsetYEmu: number
@@ -74,4 +82,41 @@ export function withSignaturePlaces(xml: string, drawings: readonly string[]): s
     out = out.replace(targets[0], () => placed)
   }
   return out
+}
+
+/** a run that holds nothing but one drawing, after its properties */
+const DRAWING_RUN =
+  /<w:r(?:\s[^>]*)?>(?:<w:rPr\/>|<w:rPr>(?:(?!<\/w:rPr>)[\s\S])*<\/w:rPr>)?(<w:drawing[\s>](?:(?!<\/w:drawing>)[\s\S])*<\/w:drawing>)<\/w:r>/g
+
+/** the signature drawings the parser showed the editor in a block, at any depth: its runs, or its cells' runs */
+function shownSignatures(block: unknown): string[] {
+  if (Array.isArray(block)) return block.flatMap(shownSignatures)
+  if (typeof block !== 'object' || block === null) return []
+  return Object.entries(block).flatMap(([key, value]) =>
+    key === 'xml' && typeof value === 'string'
+      ? [value].filter(isVoundSignatureDrawing)
+      : shownSignatures(value),
+  )
+}
+
+/** The XML without the signature pictures the reviewer deleted: those the parser showed in `original` that are not
+ *  among `drawings`, the ones still in the editor. A patch that keeps a paragraph's or a table's form fields keeps
+ *  its drawings too, so a deleted signature would stay in the file. */
+export function withoutDeletedSignatures(
+  xml: string,
+  original: unknown,
+  drawings: readonly string[],
+): string {
+  const kept = new Set(drawings.map(docPrIdOf))
+  const deleted = new Set(
+    shownSignatures(original)
+      .map(docPrIdOf)
+      .filter((id) => !kept.has(id)),
+  )
+  if (deleted.size === 0) return xml
+  const isDeleted = (drawing: string) =>
+    isVoundSignatureDrawing(drawing) && deleted.has(docPrIdOf(drawing))
+  return xml
+    .replace(DRAWING_RUN, (run: string, drawing: string) => (isDeleted(drawing) ? '' : run))
+    .replace(DRAWING, (drawing) => (isDeleted(drawing) ? '' : drawing))
 }

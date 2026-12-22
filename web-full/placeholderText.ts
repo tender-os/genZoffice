@@ -2,6 +2,7 @@
 // placeholder, a form field's default text in a table cell).
 import { EMPTY_CONTROL_TEXT } from '@genoffice/docx-engine'
 import type { Node as PmNode } from '@tiptap/pm/model'
+import { isVoundSignature } from '../apps/docs/src/renderer/editor/signature-picture'
 
 const PLACEHOLDER_MARK = 'ctrlPlaceholder'
 
@@ -12,11 +13,14 @@ const EN_SPACE = '\u2002'
 const WORD_BLANK_LENGTH = 5
 
 /** the offset in a plain-text paragraph where the en spaces of an empty form field result start: all of them
- *  in a paragraph of nothing else, or Word's run of them after a box or a label; null without any */
+ *  in a paragraph of nothing else, or Word's run of them after a box or a label; null without any. A signature
+ *  picture at the paragraph's start (signatureInsert.ts, signaturePaste.ts) leaves its field as it is. */
 export function formFieldBlankStart(node: PmNode) {
   let plainText = node.childCount > 0
-  node.forEach((child) => {
-    plainText &&= child.isText
+  let pictures = 0
+  node.forEach((child, offset) => {
+    if (offset === pictures && isVoundSignature(child)) pictures += child.nodeSize
+    else plainText &&= child.isText
   })
   if (!plainText) return null
   const text = node.textContent
@@ -24,7 +28,7 @@ export function formFieldBlankStart(node: PmNode) {
   while (start > 0 && text[start - 1] === EN_SPACE) start -= 1
   const length = text.length - start
   if (length === 0 || (start > 0 && length < WORD_BLANK_LENGTH)) return null
-  return start
+  return pictures + start
 }
 
 /** the zero-width filler an emptied inline control shows: a save and the host never see it */

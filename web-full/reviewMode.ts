@@ -30,6 +30,8 @@ import {
 import { undoCaretKey, undoCaretPlugin } from './undoCaret'
 import { mountFieldChip } from './fieldChip'
 import { mountSignatureControls } from './signatureControls'
+import { signaturePasteKey, signaturePastePlugin } from './signaturePaste'
+import { mountTouchHold } from './touchHold'
 import { fieldRingKey, fieldRingPlugin } from './fieldRing'
 import { pageListKey, pageListPlugin } from './pageList'
 import { fieldReportingKey, fieldReportingPlugin } from './fieldReporting'
@@ -158,15 +160,18 @@ export function enterReviewMode(editor: Editor, post: (msg: EditorToHost) => voi
   if (!fieldRingKey.get(editor.state)) editor.registerPlugin(fieldRingPlugin)
   if (!placeholderSelectKey.get(editor.state)) editor.registerPlugin(placeholderSelectPlugin)
   if (!pageListKey.get(editor.state)) editor.registerPlugin(pageListPlugin(post))
+  if (!signaturePasteKey.get(editor.state)) editor.registerPlugin(signaturePastePlugin())
   if (chip?.view === editor.view) return
   chip?.unmount()
   const unmountChip = mountFieldChip(editor.view, post)
   const unmountSignatureControls = mountSignatureControls(editor.view, post)
+  const unmountTouchHold = mountTouchHold(editor.view)
   chip = {
     view: editor.view,
     unmount: () => {
       unmountChip()
       unmountSignatureControls()
+      unmountTouchHold()
     },
   }
 }
@@ -185,6 +190,7 @@ export function leaveReviewMode(editor: Editor): void {
   if (fieldRingKey.get(editor.state)) editor.unregisterPlugin(fieldRingKey)
   if (placeholderSelectKey.get(editor.state)) editor.unregisterPlugin(placeholderSelectKey)
   if (pageListKey.get(editor.state)) editor.unregisterPlugin(pageListKey)
+  if (signaturePasteKey.get(editor.state)) editor.unregisterPlugin(signaturePasteKey)
   chip?.unmount()
   chip = null
 }

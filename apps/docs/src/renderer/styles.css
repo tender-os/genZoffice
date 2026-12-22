@@ -7875,6 +7875,9 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
 .vound-signature > img {
   z-index: 6;
   cursor: move;
+  /* a finger on the picture drags it instead of scrolling the page, and iOS shows no picture callout */
+  touch-action: none;
+  -webkit-touch-callout: none;
 }
 
 .vound-signature-frame {
@@ -7883,6 +7886,7 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
   box-sizing: border-box;
   z-index: 6;
   cursor: move;
+  touch-action: none;
 }
 
 .ProseMirror-focused .vound-signature.ProseMirror-selectednode > .vound-signature-frame {

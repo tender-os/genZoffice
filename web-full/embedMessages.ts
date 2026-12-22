@@ -109,6 +109,18 @@ function readSignatureInsert(data: Record<string, unknown>): HostToEditor | null
   return { type: 'vound:insertSignature', id, block, name, png, widthEmu, heightEmu }
 }
 
+function readSignaturePaste(data: Record<string, unknown>): HostToEditor | null {
+  const { id, png, widthEmu, heightEmu } = data
+  if (typeof id !== 'string' || !(png instanceof ArrayBuffer)) return null
+  if (!isSize(widthEmu) || !isSize(heightEmu)) return null
+  return { type: 'vound:pasteSignature', id, png, widthEmu, heightEmu }
+}
+
+function readSignatureMenu({ insert, remove }: Record<string, unknown>): HostToEditor | null {
+  if (typeof remove !== 'string' || (typeof insert !== 'string' && insert !== null)) return null
+  return { type: 'vound:signatureMenu', insert, remove }
+}
+
 /** All markers, or null when the list is not an array or any one entry is malformed. */
 function readMarkers(value: unknown): SlotMarker[] | null {
   if (!Array.isArray(value)) return null
@@ -207,6 +219,8 @@ export function readHostMessage(data: unknown): HostToEditor | null {
   if (data.type === 'vound:removeSignature' && typeof data.id === 'string')
     return { type: 'vound:removeSignature', id: data.id }
   if (data.type === 'vound:insertSignature') return readSignatureInsert(data)
+  if (data.type === 'vound:pasteSignature') return readSignaturePaste(data)
+  if (data.type === 'vound:signatureMenu') return readSignatureMenu(data)
   if (data.type === 'vound:focus' && (typeof data.id === 'string' || data.id === null))
     return { type: 'vound:focus', id: data.id }
   if (data.type === 'vound:setFieldValue' && data.replaces === 'gap') {

@@ -15,9 +15,9 @@
 // The picture's element stays inside its table cell wherever it is drawn. The table's column grip takes any pointer
 // on the cell's element past the cell's side for the cell's edge, and its row grip any press near a row's bottom
 // border, so this plugin runs ahead of both (SignaturePictureGrip): a pointer on the picture is the picture's.
-import { isVoundSignatureDrawing } from '@genoffice/docx-engine'
+import { isPastedSignatureDrawing, isVoundSignatureDrawing } from '@genoffice/docx-engine'
 import { Extension } from '@tiptap/core'
-import { Mark, type Node as PmNode } from '@tiptap/pm/model'
+import { Mark, type Fragment, type Node as PmNode } from '@tiptap/pm/model'
 import { NodeSelection, Plugin, type Transaction } from '@tiptap/pm/state'
 import { columnResizingPluginKey } from '@tiptap/pm/tables'
 import { AttrStep, ReplaceStep, type Step } from '@tiptap/pm/transform'
@@ -42,6 +42,10 @@ export type SignaturePlace = Record<(typeof SIGNATURE_PLACE_ATTRS)[number], numb
 /** whether the node is VOUND's floating signature picture */
 export const isVoundSignature = (node: PmNode | null | undefined) =>
   node?.type.name === 'docInlineImage' && isVoundSignatureDrawing(String(node.attrs.xml ?? ''))
+
+/** whether the node is a signature the reviewer pasted anywhere, which belongs to no field */
+export const isPastedSignature = (node: PmNode | null | undefined) =>
+  isVoundSignature(node) && isPastedSignatureDrawing(String(node?.attrs.xml ?? ''))
 
 /** whether the node is the signature picture with its horizontal offset counted from its character, which the
  *  editor then draws from the picture's own run instead of the paragraph's start */
@@ -88,9 +92,30 @@ function movesSignature(step: Step, doc: PmNode) {
   )
 }
 
-/** whether every step of the edit only moves or resizes the signature picture */
-export const onlyMovesSignature = (tr: Transaction) =>
-  tr.steps.every((step, index) => movesSignature(step, tr.docs[index]))
+const holdsOnlySignatures = (content: Fragment) => {
+  let only = true
+  content.forEach((node) => {
+    only &&= isVoundSignature(node)
+  })
+  return only
+}
+
+/** whether the step only takes signature pictures out or puts them in: deleting one, and the undo and redo of
+ *  a signature put in or deleted */
+function addsOrRemovesSignature(step: Step, doc: PmNode) {
+  if (!(step instanceof ReplaceStep)) return false
+  const removed = doc.slice(step.from, step.to)
+  return [removed, step.slice].every(
+    (slice) => slice.openStart === 0 && slice.openEnd === 0 && holdsOnlySignatures(slice.content),
+  )
+}
+
+/** whether every step of the edit only moves, resizes, adds or removes signature pictures: no text changes */
+export const onlyChangesSignatures = (tr: Transaction) =>
+  tr.steps.every(
+    (step, index) =>
+      movesSignature(step, tr.docs[index]) || addsOrRemovesSignature(step, tr.docs[index]),
+  )
 
 const isCorner = (value: string | undefined): value is Corner =>
   CORNERS.some((corner) => corner === value)
@@ -178,6 +203,12 @@ function signaturePosAt(view: EditorView, element: Element) {
   return found
 }
 
+/** the position of the signature the reviewer pasted anywhere that `element` draws, or null for another picture */
+export function pastedSignaturePosAt(view: EditorView, element: Element) {
+  const pos = signaturePosAt(view, element)
+  return pos !== -1 && isPastedSignature(view.state.doc.nodeAt(pos)) ? pos : null
+}
+
 const round2 = (value: number) => Math.round(value * 100) / 100
 
 /** the picture's place after the pointer moved by (dx, dy) px from the press: a move shifts the offsets; a
@@ -239,7 +270,7 @@ const covers = (element: Element, x: number, y: number) => {
 }
 
 /** the part of a signature picture under the point, the topmost first: a corner handle, the frame, the picture */
-function signaturePartAt(view: EditorView, x: number, y: number) {
+export function signaturePartAt(view: EditorView, x: number, y: number) {
   for (const anchor of view.dom.querySelectorAll('.vound-signature')) {
     const parts = anchor.querySelectorAll(`.${HANDLE_CLASS}, .${FRAME_CLASS}, img`)
     const part = [...parts].find((candidate) => covers(candidate, x, y))
@@ -286,10 +317,82 @@ function dropColumnGrip(view: EditorView) {
   }
 }
 
-/** drag the signature picture to move it, or a corner handle to resize it; the release dispatches one step */
+/** the events a drag follows: a finger and a pen send no mouse moves while they are down */
+const DRAG_EVENTS = {
+  mouse: { move: 'mousemove', end: 'mouseup' },
+  touch: { move: 'pointermove', end: 'pointerup' },
+} as const
+
+/** drag the signature picture to move it, or a corner handle to resize it, with the mouse, a finger or a pen; the
+ *  release dispatches one step */
 export function signaturePicturePlugin(): Plugin {
   // a press on the picture is moving or resizing it
   let pressed = false
+
+  const startDrag = (view: EditorView, event: MouseEvent, events: keyof typeof DRAG_EVENTS) => {
+    const target = event.target
+    if (event.button !== 0 || !(target instanceof Element)) return false
+    const anchor = target.closest('.doc-inline-img-anchor')
+    const img = anchor?.querySelector('img')
+    const frame = anchor?.querySelector<HTMLElement>(`.${FRAME_CLASS}`)
+    if (!anchor || !img || !frame || (target !== img && !frame.contains(target))) return false
+    const pos = signaturePosAt(view, anchor)
+    const node = view.state.doc.nodeAt(pos)
+    if (!node) return false
+    event.preventDefault()
+    event.stopPropagation()
+    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos)))
+    view.focus()
+
+    const handle = target.closest<HTMLElement>(`.${HANDLE_CLASS}`)?.dataset.resizeHandle
+    const corner = isCorner(handle) ? handle : null
+    const start: SignaturePlace = {
+      offsetXEmu: Number(node.attrs.offsetXEmu ?? 0),
+      offsetYEmu: Number(node.attrs.offsetYEmu ?? 0),
+      widthPx: Number(node.attrs.widthPx) || img.offsetWidth,
+      heightPx: Number(node.attrs.heightPx) || img.offsetHeight,
+    }
+    if (!(start.widthPx > 0) || !(start.heightPx > 0)) return true
+    const zoom = zoomOf(anchor)
+    const startX = event.clientX
+    const startY = event.clientY
+    const priorStyles = [img, frame].map((element) => element.getAttribute('style'))
+    const placeAt = (e: MouseEvent) =>
+      placeAfter(start, corner, {
+        dx: (e.clientX - startX) / zoom,
+        dy: (e.clientY - startY) / zoom,
+      })
+    const { move, end } = DRAG_EVENTS[events]
+    const onMove = (e: MouseEvent) => preview([img, frame], start, placeAt(e))
+    const stop = () => {
+      pressed = false
+      window.removeEventListener(move, onMove)
+      window.removeEventListener(end, onUp)
+      window.removeEventListener('pointercancel', stop)
+      ;[img, frame].forEach((element, i) => {
+        const prior = priorStyles[i]
+        if (prior === null) element.removeAttribute('style')
+        else element.setAttribute('style', prior)
+      })
+    }
+    const onUp = (e: MouseEvent) => {
+      stop()
+      const moved =
+        Math.abs(e.clientX - startX) / zoom >= DRAG_THRESHOLD_PX ||
+        Math.abs(e.clientY - startY) / zoom >= DRAG_THRESHOLD_PX
+      if (!moved) return
+      const tr = placeSignature(view.state.tr, pos, placeAt(e))
+      // the picture stays selected (frame and handles) after the move
+      view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, pos)))
+    }
+    pressed = true
+    window.addEventListener(move, onMove)
+    window.addEventListener(end, onUp)
+    // the browser took the touch over: nothing moves
+    window.addEventListener('pointercancel', stop)
+    return true
+  }
+
   return new Plugin({
     view: reachUnderDrawnBlocks,
     props: {
@@ -302,62 +405,9 @@ export function signaturePicturePlugin(): Plugin {
           dropColumnGrip(view)
           return true
         },
-        mousedown: (view, event) => {
-          const target = event.target
-          if (event.button !== 0 || !(target instanceof Element)) return false
-          const anchor = target.closest('.doc-inline-img-anchor')
-          const img = anchor?.querySelector('img')
-          const frame = anchor?.querySelector<HTMLElement>(`.${FRAME_CLASS}`)
-          if (!anchor || !img || !frame || (target !== img && !frame.contains(target))) return false
-          const pos = signaturePosAt(view, anchor)
-          const node = view.state.doc.nodeAt(pos)
-          if (!node) return false
-          event.preventDefault()
-          event.stopPropagation()
-          view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos)))
-          view.focus()
-
-          const handle = target.closest<HTMLElement>(`.${HANDLE_CLASS}`)?.dataset.resizeHandle
-          const corner = isCorner(handle) ? handle : null
-          const start: SignaturePlace = {
-            offsetXEmu: Number(node.attrs.offsetXEmu ?? 0),
-            offsetYEmu: Number(node.attrs.offsetYEmu ?? 0),
-            widthPx: Number(node.attrs.widthPx) || img.offsetWidth,
-            heightPx: Number(node.attrs.heightPx) || img.offsetHeight,
-          }
-          if (!(start.widthPx > 0) || !(start.heightPx > 0)) return true
-          const zoom = zoomOf(anchor)
-          const startX = event.clientX
-          const startY = event.clientY
-          const priorStyles = [img, frame].map((element) => element.getAttribute('style'))
-          const placeAt = (e: MouseEvent) =>
-            placeAfter(start, corner, {
-              dx: (e.clientX - startX) / zoom,
-              dy: (e.clientY - startY) / zoom,
-            })
-          const onMove = (e: MouseEvent) => preview([img, frame], start, placeAt(e))
-          const onUp = (e: MouseEvent) => {
-            pressed = false
-            window.removeEventListener('mousemove', onMove)
-            window.removeEventListener('mouseup', onUp)
-            ;[img, frame].forEach((element, i) => {
-              const prior = priorStyles[i]
-              if (prior === null) element.removeAttribute('style')
-              else element.setAttribute('style', prior)
-            })
-            const moved =
-              Math.abs(e.clientX - startX) / zoom >= DRAG_THRESHOLD_PX ||
-              Math.abs(e.clientY - startY) / zoom >= DRAG_THRESHOLD_PX
-            if (!moved) return
-            const tr = placeSignature(view.state.tr, pos, placeAt(e))
-            // the picture stays selected (frame and handles) after the move
-            view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, pos)))
-          }
-          pressed = true
-          window.addEventListener('mousemove', onMove)
-          window.addEventListener('mouseup', onUp)
-          return true
-        },
+        mousedown: (view, event) => startDrag(view, event, 'mouse'),
+        pointerdown: (view, event) =>
+          event.pointerType !== 'mouse' && event.isPrimary && startDrag(view, event, 'touch'),
       },
     },
   })

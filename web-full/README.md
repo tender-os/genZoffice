@@ -45,6 +45,8 @@ or none, means English); the stand-alone page stays English.
 | host → editor | `{ type: 'vound:settleField', block: BlockRef }` the block's legacy text fields were accepted or left blank: they lose the form author's highlight on screen and in the saved file, and a field still showing its default text is emptied, as one host write the reviewer can undo; a field passthrough's fields too, whose default text the save empties |
 | host → editor | `{ type: 'vound:reopenField', block: BlockRef }` the block's settled fields are open again (↺ on a blank field): the author's highlight and an emptied default text come back, as one host write |
 | host → editor | `{ type: 'vound:reveal', requestId, text, pageHint? }` scroll to a cited passage and mark it (see Reveal); answered with `vound:revealResult` |
+| host → editor | `{ type: 'vound:signatureMenu', insert: string \| null, remove: string }` names the context menu's signature entries (see Pasted signatures); `insert: null` for a reviewer who may not sign |
+| host → editor | `{ type: 'vound:pasteSignature', id, png: ArrayBuffer, widthEmu, heightEmu }` the signature for a `vound:signatureWanted`; answered with `vound:signatureInserted` |
 | editor → host | `{ type: 'vound:ready' }` after the editor subscribed to open requests |
 | editor → host | `{ type: 'vound:saved', name, bytes: ArrayBuffer }` on every save (⌘S, File › Save, the save command) |
 | editor → host | `{ type: 'vound:dirty', dirty: boolean }` when unsaved changes appear or a save clears them |
@@ -245,6 +247,18 @@ made inside a control by Enter or a paste stays in it, paragraphs removed from a
 the rest, and a control whose paragraphs all went keeps one empty paragraph. Such an edit no longer regenerates the
 whole table, as long as the cell holds paragraphs only, no pictures, and every paragraph keeps a format the cell
 had.
+
+### Pasted signatures
+
+A right-click anywhere in the document, or a finger held on it (`touchHold.ts`: an iPad sends no `contextmenu`), offers
+the host's `insert` entry (`signatureMenu.ts`). It holds the place under the pointer and posts `vound:signatureWanted`
+with an `id`; the host finds out who signs and answers with `vound:pasteSignature` under that `id`. The place follows
+every edit meanwhile, also through a save (`signaturePaste.ts`); `inserted: false` says it is gone.
+
+The picture is the one a sign press inserts, marked by `title="VoundPasted"` on its `wp:docPr`: it belongs to no field,
+so signing a field or taking its signature off leaves a pasted one in the same paragraph or cell alone, and the other way
+round. The reviewer drags and resizes it with the mouse or a finger, and removes it with Delete, the menu or the control
+on the selected picture, also while the form text is locked.
 
 ## View mode
 
