@@ -1,7 +1,4 @@
-// A reveal names text in the document the host just opened, and the editor loads that document after
-// vound:open returns, then lays out its pages. The editor tells the host when the opened document is in
-// (vound:opened); a reveal that arrives before the pages are laid out waits for them, as scrolling and the page
-// hint need them. A newer reveal or open answers the waiting one with found: false.
+// Scrolling to a passage and its page hint need the opened document's pages, so a reveal waits for them.
 import type { EditorView } from '@tiptap/pm/view'
 import { isPhasedContentPending } from '../apps/docs/src/renderer/phased-content'
 import type { EditorToHost, HostToEditor } from './embed-protocol'
@@ -12,7 +9,7 @@ type RevealRequest = Extract<HostToEditor, { type: 'vound:reveal' }>
 /** how long after vound:opened a reveal waits for the pages; the host gives up on an answer after 8 s */
 const LAYOUT_AT_MOST_MS = 5000
 
-/** Posts vound:opened once per open and answers every reveal exactly once, after the pages of the document it names are laid out. */
+/** Posts vound:opened once per open and answers every reveal exactly once. */
 export function createRevealQueue(post: (msg: EditorToHost) => void) {
   let phase: 'loading' | 'layingOut' | 'laidOut' = 'laidOut'
   let waiting: RevealRequest | null = null

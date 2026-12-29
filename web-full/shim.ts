@@ -160,7 +160,6 @@ const known: Record<string, unknown> = {
   reportZoom: (zoom: number) => toHost({ type: 'vound:zoom', zoom }),
   onMenuCommand: (h: Handler) => { menuHandler = h; return () => { menuHandler = null } },
   hostEditor: handOverEditor,
-  // the app reports every pagination pass (vite.config.ts, hostReportsLayout)
   pagesLaidOut: () => { if (hostEditor) reveals.pagesLaidOut(hostEditor.view) },
   reviewFitWidth: (canvasWidth: number) => reviewFitWidth(canvasWidth, openMode === 'review'),
   reviewFitZoom: (zoom: number) => reviewFitZoom(zoom, openMode === 'review'),

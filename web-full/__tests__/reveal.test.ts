@@ -111,7 +111,6 @@ describe('createRevealQueue', () => {
   })
 
   const opened = { type: 'vound:opened' }
-  /** a queue whose opened document is in the editor, its pages not laid out yet */
   function openedQueue() {
     const post = vi.fn()
     const queue = createRevealQueue(post)

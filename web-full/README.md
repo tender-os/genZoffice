@@ -286,7 +286,8 @@ time, replaced by the next reveal, cleared by the next open, never saved. The ed
 the opened document is in, so a host can time its wait for an answer from then. A reveal that arrives right after
 `vound:open` or `vound:opened` waits until the opened document's pages are laid out (`revealQueue.ts`), at most
 5 seconds after `vound:opened`; a newer reveal or open answers the waiting one with `found: false`. A message
-without a request id or text, or with a page hint that is not a whole page number, is dropped unanswered. Text of legacy form fields (passthrough blocks) is not searched.
+without a request id or text, or with a page hint that is not a whole page number, is dropped unanswered.
+Text of legacy form fields (passthrough blocks) is not searched.
 
 ## Field chip
 
