@@ -5,12 +5,15 @@ import { EditorView } from '@tiptap/pm/view'
 import type { Node as PmNode } from '@tiptap/pm/model'
 import { findPassages, matchText, pageOfNode, REVEAL_CLASS, revealKey, revealPassage, revealPlugin } from '../reveal'
 import { createRevealQueue } from '../revealQueue'
+import { cancelPhasedContent, PHASED_MIN_BLOCKS, setContentPhased } from '../../apps/docs/src/renderer/phased-content'
 import { cell, doc, para, table } from './markerSchema'
 
 let view: EditorView | null = null
 afterEach(() => {
   view?.destroy()
   view = null
+  cancelPhasedContent()
+  vi.useRealTimers()
 })
 
 const textBetween = (document: PmNode, range: { from: number; to: number }) => document.textBetween(range.from, range.to, '\n')
@@ -107,19 +110,69 @@ describe('createRevealQueue', () => {
     expect(post.mock.calls).toEqual([[result('r1', true)]])
   })
 
-  it('tells the host the opened document is in, once, then answers the reveal that waited for it', () => {
+  const opened = { type: 'vound:opened' }
+  function openedQueue() {
+    const post = vi.fn()
+    const queue = createRevealQueue(post)
+    const v = viewOf(para(0, 'Ort und Datum'))
+    queue.opening()
+    queue.documentChanged(v)
+    return { post, queue, v }
+  }
+
+  it('tells the host the opened document is in, once, then answers the reveal that waited when its pages are laid out', () => {
     const post = vi.fn()
     const queue = createRevealQueue(post)
     const v = viewOf(para(0, 'previous document'))
     queue.opening()
     queue.reveal(v, request('r1', 'Datum'))
     queue.reveal(v, request('r2', 'Ort'))
+    queue.pagesLaidOut(v)
     expect(post.mock.calls).toEqual([[result('r1', false)]])
 
     v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, para(0, 'Ort und Datum')))
     queue.documentChanged(v)
     queue.documentChanged(v)
-    expect(post.mock.calls).toEqual([[result('r1', false)], [{ type: 'vound:opened' }], [result('r2', true)]])
+    expect(post.mock.calls).toEqual([[result('r1', false)], [opened]])
+    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled()
+
+    queue.pagesLaidOut(v)
+    queue.pagesLaidOut(v)
+    expect(post.mock.calls).toEqual([[result('r1', false)], [opened], [result('r2', true)]])
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1)
+  })
+
+  it('holds a reveal sent on vound:opened until the pages are laid out', () => {
+    const { post, queue, v } = openedQueue()
+    queue.reveal(v, request('r1', 'Datum'))
+    expect(post.mock.calls).toEqual([[opened]])
+    queue.pagesLaidOut(v)
+    expect(post.mock.calls).toEqual([[opened], [result('r1', true)]])
+  })
+
+  it('holds a reveal through a layout of a long document whose tail is still loading', () => {
+    const { post, queue, v } = openedQueue()
+    const content = Array.from({ length: PHASED_MIN_BLOCKS + 1 }, () => ({ type: 'paragraph' }))
+    const host = {
+      setContent: () => {}, appendNodes: () => {}, isDestroyed: () => false, resetHistory: () => {},
+      setLoading: () => {}, getDirty: () => false, setDirty: () => {},
+    }
+    setContentPhased(host, { type: 'doc', content }, () => {})
+    queue.reveal(v, request('r1', 'Datum'))
+    queue.pagesLaidOut(v)
+    expect(post.mock.calls).toEqual([[opened]])
+
+    cancelPhasedContent()
+    queue.pagesLaidOut(v)
+    expect(post.mock.calls).toEqual([[opened], [result('r1', true)]])
+  })
+
+  it('answers within the 8 seconds the host waits when the pages are never laid out', () => {
+    vi.useFakeTimers()
+    const { post, queue, v } = openedQueue()
+    queue.reveal(v, request('r1', 'Unterschrift'))
+    vi.advanceTimersByTime(7000)
+    expect(post.mock.calls).toEqual([[opened], [result('r1', false)]])
   })
 
   it('answers a reveal that waited for an open the next open replaced with not found', () => {
