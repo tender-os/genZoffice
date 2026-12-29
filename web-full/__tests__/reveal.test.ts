@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EditorState } from '@tiptap/pm/state'
 import { EditorView } from '@tiptap/pm/view'
 import type { Node as PmNode } from '@tiptap/pm/model'
@@ -68,26 +68,26 @@ describe('findPassages', () => {
 describe('revealPassage', () => {
   it('marks the passage and scrolls it to the middle of the view', () => {
     const v = viewOf(para(0, 'Erklärung zur Eignung'))
-    expect(revealPassage(v, { text: 'zur Eignung' }, () => 1)).toBe(true)
+    expect(revealPassage(v, { text: 'zur Eignung' }, 'glide', () => 1)).toBe(true)
     expect(marked(v)).toBe('zur Eignung')
-    expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith(expect.objectContaining({ block: 'center' }))
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' })
   })
 
   it('takes the occurrence on the page nearest the hint', () => {
     const v = viewOf(para(0, 'Ort, Datum'), para(1, 'Unterschrift'), para(2, 'Ort, Datum'))
     const pageOf = (pos: number) => (pos < 20 ? 1 : 3)
-    revealPassage(v, { text: 'Ort, Datum', pageHint: 3 }, pageOf)
+    revealPassage(v, { text: 'Ort, Datum', pageHint: 3 }, 'glide', pageOf)
     expect(revealKey.getState(v.state)!.find().map((mark) => mark.from)).toEqual([27])
-    revealPassage(v, { text: 'Ort, Datum', pageHint: 1 }, pageOf)
+    revealPassage(v, { text: 'Ort, Datum', pageHint: 1 }, 'glide', pageOf)
     expect(revealKey.getState(v.state)!.find().map((mark) => mark.from)).toEqual([1])
   })
 
   it('marks one passage at a time and clears the mark when the text is not there', () => {
     const v = viewOf(para(0, 'Erklärung zur Eignung'), para(1, 'Ort und Datum'))
-    revealPassage(v, { text: 'Eignung' }, () => 1)
-    revealPassage(v, { text: 'Ort und Datum' }, () => 1)
+    revealPassage(v, { text: 'Eignung' }, 'glide', () => 1)
+    revealPassage(v, { text: 'Ort und Datum' }, 'glide', () => 1)
     expect(marked(v)).toBe('Ort und Datum')
-    expect(revealPassage(v, { text: 'Unterschrift' }, () => 1)).toBe(false)
+    expect(revealPassage(v, { text: 'Unterschrift' }, 'glide', () => 1)).toBe(false)
     expect(marked(v)).toBe('')
   })
 })
@@ -101,6 +101,7 @@ describe('pageOfNode', () => {
 })
 
 describe('createRevealQueue', () => {
+  beforeEach(() => { vi.useFakeTimers() })
   const request = (requestId: string, text: string) => ({ type: 'vound:reveal', requestId, text }) as const
   const result = (requestId: string, found: boolean) => ({ type: 'vound:revealResult', requestId, found })
 
@@ -120,6 +121,11 @@ describe('createRevealQueue', () => {
     return { post, queue, v }
   }
 
+  const layOutPages = (queue: ReturnType<typeof createRevealQueue>, v: EditorView) => {
+    queue.pagesLaidOut(v)
+    vi.advanceTimersByTime(100)
+  }
+
   it('tells the host the opened document is in, once, then answers the reveal that waited when its pages are laid out', () => {
     const post = vi.fn()
     const queue = createRevealQueue(post)
@@ -127,7 +133,7 @@ describe('createRevealQueue', () => {
     queue.opening()
     queue.reveal(v, request('r1', 'Datum'))
     queue.reveal(v, request('r2', 'Ort'))
-    queue.pagesLaidOut(v)
+    layOutPages(queue, v)
     expect(post.mock.calls).toEqual([[result('r1', false)]])
 
     v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, para(0, 'Ort und Datum')))
@@ -136,17 +142,18 @@ describe('createRevealQueue', () => {
     expect(post.mock.calls).toEqual([[result('r1', false)], [opened]])
     expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled()
 
-    queue.pagesLaidOut(v)
-    queue.pagesLaidOut(v)
+    layOutPages(queue, v)
+    layOutPages(queue, v)
     expect(post.mock.calls).toEqual([[result('r1', false)], [opened], [result('r2', true)]])
     expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1)
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'instant' })
   })
 
   it('holds a reveal sent on vound:opened until the pages are laid out', () => {
     const { post, queue, v } = openedQueue()
     queue.reveal(v, request('r1', 'Datum'))
     expect(post.mock.calls).toEqual([[opened]])
-    queue.pagesLaidOut(v)
+    layOutPages(queue, v)
     expect(post.mock.calls).toEqual([[opened], [result('r1', true)]])
   })
 
@@ -159,16 +166,39 @@ describe('createRevealQueue', () => {
     }
     setContentPhased(host, { type: 'doc', content }, () => {})
     queue.reveal(v, request('r1', 'Datum'))
-    queue.pagesLaidOut(v)
+    layOutPages(queue, v)
     expect(post.mock.calls).toEqual([[opened]])
 
     cancelPhasedContent()
-    queue.pagesLaidOut(v)
+    layOutPages(queue, v)
     expect(post.mock.calls).toEqual([[opened], [result('r1', true)]])
   })
 
+  it('scrolls once, after the last of several passes that follow each other', () => {
+    const { queue, v } = openedQueue()
+    queue.reveal(v, request('r1', 'Datum'))
+    queue.pagesLaidOut(v)
+    vi.advanceTimersByTime(20)
+    queue.pagesLaidOut(v)
+    vi.advanceTimersByTime(40)
+    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(20)
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1)
+  })
+
+  it('jumps while the opened document still settles, glides afterwards', () => {
+    const { queue, v } = openedQueue()
+    layOutPages(queue, v)
+    queue.reveal(v, request('r1', 'Datum'))
+    vi.advanceTimersByTime(7000)
+    queue.reveal(v, request('r2', 'Ort'))
+    expect(vi.mocked(Element.prototype.scrollIntoView).mock.calls).toEqual([
+      [{ block: 'center', behavior: 'instant' }],
+      [{ block: 'center', behavior: 'smooth' }],
+    ])
+  })
+
   it('answers within the 8 seconds the host waits when the pages are never laid out', () => {
-    vi.useFakeTimers()
     const { post, queue, v } = openedQueue()
     queue.reveal(v, request('r1', 'Unterschrift'))
     vi.advanceTimersByTime(7000)
