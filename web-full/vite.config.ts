@@ -93,11 +93,14 @@ function hostReportsZoom(): Plugin {
   }
 }
 
-// A reveal waits for the opened document's pages (revealQueue.ts): the app reports the end of every pagination pass.
-const layoutNeedle = 'setLayoutRev((v) => v + 1)'
+// A reveal waits for the opened document's pages (revealQueue.ts): the app reports the end of every pagination pass,
+// once it has restored the zoom and scroll position it measured without.
+const layoutNeedle = "pmEl()?.classList.remove('measuring-natural')"
 function hostReportsLayout(): Plugin {
   return {
     name: 'genoffice-host-layout',
+    // on the source, before esbuild rewrites the quotes the needle contains
+    enforce: 'pre',
     transform(code, id) {
       if (!id.endsWith('/apps/docs/src/renderer/App.tsx')) return null
       if (code.split(layoutNeedle).length !== 2) throw new Error('host-layout: App.tsx pagination pass end not found once, update the transform')

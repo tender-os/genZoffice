@@ -97,10 +97,22 @@ export const revealPlugin = (onDocumentChanged: (view: EditorView) => void) =>
 /** the class host.css gives the revealed passage */
 export const REVEAL_CLASS = 'vound-reveal'
 
+/** a glide on a document the reader is in, a jump while it opens: the passes that still follow stop a glide halfway */
+export type RevealMotion = 'glide' | 'jump'
+
+function scrollToMiddle(element: HTMLElement, motion: RevealMotion) {
+  if (motion === 'jump') {
+    element.scrollIntoView({ block: 'center', behavior: 'instant' })
+    return
+  }
+  glideIntoView(element, 'center')
+}
+
 /** Marks and scrolls to the passage, replacing the previous mark; false, with no mark, when the text is not there. */
 export function revealPassage(
   view: EditorView,
   request: { text: string; pageHint?: number },
+  motion: RevealMotion,
   pageOf: (pos: number) => number = pageOfPos(view),
 ): boolean {
   const ranges = findPassages(view.state.doc, request.text)
@@ -110,7 +122,7 @@ export function revealPassage(
   if (!range) return false
   const { node } = view.domAtPos(range.from)
   const element = node instanceof HTMLElement ? node : node.parentElement
-  if (element) glideIntoView(element, 'center')
+  if (element) scrollToMiddle(element, motion)
   return true
 }
 
