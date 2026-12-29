@@ -10,8 +10,8 @@
 // which reports edits and caret moves in marked blocks and shows the field chip; an open without it leaves
 // review mode. A save in review mode does not seal the markers (markersPlugin.ts, markersOnSave).
 // View mode: vound:open with mode 'view' makes the handed-over editor read-only (viewMode.ts); it saves nothing.
-// Reveal: vound:opened tells the host the opened document is in; vound:reveal marks a cited passage (reveal.ts), once it
-// is (revealQueue.ts).
+// Reveal: vound:opened tells the host the opened document is in; vound:reveal marks a cited passage (reveal.ts), once
+// its pages are laid out (revealQueue.ts).
 // Field writes: vound:setFieldValue and vound:placeCaret act on the handed-over editor (fieldWrite.ts); every
 // setFieldValue is answered with vound:fieldValueResult.
 // Field styles: vound:setFieldStyle restyles a field's text (fieldStyle.ts), answered with vound:fieldStyleResult.
@@ -160,6 +160,8 @@ const known: Record<string, unknown> = {
   reportZoom: (zoom: number) => toHost({ type: 'vound:zoom', zoom }),
   onMenuCommand: (h: Handler) => { menuHandler = h; return () => { menuHandler = null } },
   hostEditor: handOverEditor,
+  // the app reports every pagination pass (vite.config.ts, hostReportsLayout)
+  pagesLaidOut: () => { if (hostEditor) reveals.pagesLaidOut(hostEditor.view) },
   reviewFitWidth: (canvasWidth: number) => reviewFitWidth(canvasWidth, openMode === 'review'),
   reviewFitZoom: (zoom: number) => reviewFitZoom(zoom, openMode === 'review'),
   menuShows: (key: string) => menuShows(key, embedded, openMode === 'review'),
